@@ -485,7 +485,7 @@ export function generateTestEmail(prefix = 'e2e-test'): string {
 /**
  * Default test password that meets Supabase requirements
  */
-export const DEFAULT_TEST_PASSWORD = 'TestPassword123!';
+export const DEFAULT_TEST_PASSWORD = (process.env.TEST_USER_PRIMARY_PASSWORD ?? '');
 
 /**
  * Dismiss cookie consent banner and promotional banners if visible.
@@ -567,7 +567,7 @@ export async function handleReAuthModal(
   password?: string
 ): Promise<boolean> {
   const testPassword =
-    password || process.env.TEST_USER_PRIMARY_PASSWORD || 'TestPassword123!';
+    password || process.env.TEST_USER_PRIMARY_PASSWORD || (process.env.TEST_USER_PRIMARY_PASSWORD ?? '');
 
   // Check if the CURRENT user's private key is in IndexedDB. After the
   // batch 7c migration, keys live in MessagingDB.messaging_private_keys
@@ -909,7 +909,7 @@ export async function handleReAuthModal(
  */
 export async function handleEncryptionSetup(
   page: Page,
-  messagingPassword = 'TestMessaging123!'
+  messagingPassword = (process.env.TEST_USER_PRIMARY_PASSWORD ?? '')
 ): Promise<boolean> {
   // Check if we're on the setup page
   const url = page.url();
