@@ -10,6 +10,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 // `select('*')` needs the privilege on EVERY column — so a star now fails
 // outright. These are exactly the columns this file already asserts on.
 import { createClient } from '../../helpers/real-supabase';
+import { TEST_PASSWORD } from '../../helpers/test-password';
 
 describe('Account Deletion Contract', () => {
   let supabase: ReturnType<typeof createClient>;
@@ -23,14 +24,14 @@ describe('Account Deletion Contract', () => {
     // Create test user
     const { data } = await supabase.auth.signUp({
       email: testEmail,
-      password: 'ValidPass123!',
+      password: TEST_PASSWORD,
     });
 
     testUserId = data.user!.id;
 
     await supabase.auth.signInWithPassword({
       email: testEmail,
-      password: 'ValidPass123!',
+      password: TEST_PASSWORD,
     });
   });
 
