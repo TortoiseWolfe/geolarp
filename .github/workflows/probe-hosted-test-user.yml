@@ -1,0 +1,54 @@
+name: Probe hosted test user (throwaway, never merge)
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/probe-hosted-test-user.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the hosted test user
+        env:
+          REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          ANON: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          T_EMAIL: ${{ secrets.TEST_USER_PRIMARY_EMAIL }}
+          T_PASS: ${{ secrets.TEST_USER_PRIMARY_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          ref, url, anon, tok = os.environ["REF"], os.environ["URL"], os.environ["ANON"], os.environ["TOKEN"]
+          em, pw = os.environ["T_EMAIL"], os.environ["T_PASS"]
+          print("ref set:", bool(ref), "| url host matches ref:", ref in url, "| token set:", bool(tok), "| anon set:", bool(anon))
+          print("email secret set:", bool(em), "| length:", len(em), "| has plus tag:", "+" in em, "| local part starts geolarp.e2e:", em.startswith("geolarp.e2e"), "| domain is gmail.com:", em.endswith("@gmail.com"), "| is test@example.com:", em == "test@example.com")
+          print("password secret set:", bool(pw), "| length:", len(pw))
+          def call(u, data, headers):
+              r = urllib.request.Request(u, data=json.dumps(data).encode(), headers=headers, method="POST")
+              try:
+                  with urllib.request.urlopen(r, timeout=30) as x:
+                      return x.status, x.read()
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read()
+          if tok and ref and em:
+              st, body = call(f"https://api.supabase.com/v1/projects/{ref}/database/query",
+                  {"query": "select count(*) as n, bool_or(email_confirmed_at is not null) as confirmed from auth.users where email = '" + em.replace("'", "") + "'"},
+                  {"Authorization": "Bearer " + tok, "Content-Type": "application/json", "User-Agent": "geolarp-probe/1.0"})
+              print("management query HTTP", st)
+              if st in (200, 201):
+                  row = json.loads(body)[0]
+                  print("users with the email secret's address:", row["n"], "| confirmed:", row["confirmed"])
+              st, body = call("https://api.supabase.com/v1/projects/" + ref + "/database/query",
+                  {"query": "select count(*) as n from auth.users"},
+                  {"Authorization": "Bearer " + tok, "Content-Type": "application/json", "User-Agent": "geolarp-probe/1.0"})
+              if st in (200, 201):
+                  print("users in project:", json.loads(body)[0]["n"])
+          if url and anon and em and pw:
+              st, body = call(url + "/auth/v1/token?grant_type=password", {"email": em, "password": pw}, {"apikey": anon, "Content-Type": "application/json"})
+              print("password sign-in HTTP", st, "| got access token:", b"access_token" in body)
+          PY
