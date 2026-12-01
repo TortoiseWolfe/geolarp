@@ -1,0 +1,63 @@
+name: Create hosted test user (throwaway, never merge)
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/probe-create-test-user.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create the hosted test user and prove it
+        env:
+          REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          ANON: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SERVICE: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          T_PASS: ${{ secrets.TEST_USER_PRIMARY_PASSWORD }}
+          T_EMAIL: scripthammer.e2e+test-primary@gmail.com
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, urllib.request, urllib.error
+          ref, url, anon, tok, svc = os.environ["REF"], os.environ["URL"], os.environ["ANON"], os.environ["TOKEN"], os.environ["SERVICE"]
+          em, pw = os.environ["T_EMAIL"], os.environ["T_PASS"]
+          assert ref == "xsnvwamytkniojrdnavt" and ref in url, "wrong project"
+          assert pw and tok and svc and anon, "missing a value"
+          def http(u, data, headers):
+              r = urllib.request.Request(u, data=json.dumps(data).encode(), headers=headers, method="POST")
+              try:
+                  with urllib.request.urlopen(r, timeout=30) as x:
+                      return x.status, x.read()
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read()
+          def sql(q):
+              st, b = http(f"https://api.supabase.com/v1/projects/{ref}/database/query", {"query": q},
+                           {"Authorization": "Bearer " + tok, "Content-Type": "application/json", "User-Agent": "geolarp-probe/1.0"})
+              assert st in (200, 201), st
+              return json.loads(b)
+          def snapshot(exclude=None):
+              rows = sql("select id, updated_at, last_sign_in_at, encrypted_password from auth.users order by id")
+              rows = [r for r in rows if r["id"] != exclude]
+              return len(rows), hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()[:12]
+          n0, fp0 = snapshot()
+          print("before: users", n0, "| fingerprint of existing users", fp0)
+          existing = sql("select count(*) as n from auth.users where email = '" + em + "'")[0]["n"]
+          print("address already present:", existing)
+          assert existing == 0, "stop: address already exists"
+          st, body = http(url + "/auth/v1/admin/users", {"email": em, "password": pw, "email_confirm": True},
+                          {"apikey": svc, "Authorization": "Bearer " + svc, "Content-Type": "application/json"})
+          print("create user HTTP", st)
+          assert st in (200, 201)
+          new_id = json.loads(body)["id"]
+          n1, fp1 = snapshot()
+          n1o, fp1o = snapshot(exclude=new_id)
+          print("after: users", n1, "| fingerprint of the original users", fp1o, "| unchanged:", fp1o == fp0, "| original count", n1o)
+          st, body = http(url + "/auth/v1/token?grant_type=password", {"email": em, "password": pw}, {"apikey": anon, "Content-Type": "application/json"})
+          print("password sign-in HTTP", st, "| got access token:", b"access_token" in body)
+          assert st == 200
+          PY
