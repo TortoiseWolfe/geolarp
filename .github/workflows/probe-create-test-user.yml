@@ -44,20 +44,11 @@ jobs:
               rows = sql("select id, updated_at, last_sign_in_at, encrypted_password from auth.users order by id")
               rows = [r for r in rows if r["id"] != exclude]
               return len(rows), hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()[:12]
-          n0, fp0 = snapshot()
-          print("before: users", n0, "| fingerprint of existing users", fp0)
-          existing = sql("select count(*) as n from auth.users where email = '" + em + "'")[0]["n"]
-          print("address already present:", existing)
-          assert existing == 0, "stop: address already exists"
-          st, body = http(url + "/auth/v1/admin/users", {"email": em, "password": pw, "email_confirm": True},
-                          {"apikey": svc, "Authorization": "Bearer " + svc, "Content-Type": "application/json"})
-          print("create user HTTP", st)
-          assert st in (200, 201)
-          new_id = json.loads(body)["id"]
-          n1, fp1 = snapshot()
-          n1o, fp1o = snapshot(exclude=new_id)
-          print("after: users", n1, "| fingerprint of the original users", fp1o, "| unchanged:", fp1o == fp0, "| original count", n1o)
+          print('users now:', sql('select count(*) as n from auth.users')[0]['n'])
           st, body = http(url + "/auth/v1/token?grant_type=password", {"email": em, "password": pw}, {"apikey": anon, "Content-Type": "application/json"})
           print("password sign-in HTTP", st, "| got access token:", b"access_token" in body)
+          if st != 200:
+              d = json.loads(body)
+              print("error_code:", d.get("error_code"), "| msg:", d.get("msg") or d.get("error_description"))
           assert st == 200
           PY
