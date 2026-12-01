@@ -45,8 +45,8 @@ jobs:
               rows = [r for r in rows if r["id"] != exclude]
               return len(rows), hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()[:12]
           print('users now:', sql('select count(*) as n from auth.users')[0]['n'])
-          st, body = http(url + "/auth/v1/token?grant_type=password", {"email": em, "password": pw}, {"apikey": anon, "Content-Type": "application/json"})
-          print("password sign-in HTTP", st, "| got access token:", b"access_token" in body)
+          st, body = http(url + "/auth/v1/token?grant_type=password", {"email": em, "password": pw}, {"apikey": svc, "Authorization": "Bearer " + svc, "Content-Type": "application/json"})
+          print("password sign-in (service-role caller, as global-setup.ts does) HTTP", st, "| got access token:", b"access_token" in body)
           if st != 200:
               d = json.loads(body)
               print("error_code:", d.get("error_code"), "| msg:", d.get("msg") or d.get("error_description"))
