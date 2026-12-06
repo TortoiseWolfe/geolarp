@@ -8,9 +8,9 @@
  *   - Tertiary: test-user-c@example.com (username: testuser-c) - group chat tests
  *
  * Passwords are read from environment variables:
- *   - TEST_USER_PRIMARY_PASSWORD (default: TestPassword123!)
- *   - TEST_USER_SECONDARY_PASSWORD (default: TestPassword456!)
- *   - TEST_USER_TERTIARY_PASSWORD (default: TestPassword789!)
+ *   - TEST_USER_PRIMARY_PASSWORD (default: <test-password-from-your-env-file>)
+ *   - TEST_USER_SECONDARY_PASSWORD (default: <test-password-from-your-env-file>)
+ *   - TEST_USER_TERTIARY_PASSWORD (read from the environment; there is no default)
  *
  * Usage: docker compose exec geolarp pnpm exec tsx scripts/seed-test-users.ts
  * Environment: Requires NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY
@@ -150,7 +150,7 @@ async function setupAdminUser(): Promise<boolean> {
       const { data: authData, error: authError } =
         await supabase.auth.admin.createUser({
           email: ADMIN_USER.email,
-          password: 'AdminPassword123!', // Not used - no login needed
+          password: (process.env.SEED_ADMIN_PASSWORD ?? ''), // Not used - no login needed
           email_confirm: true,
           user_metadata: { username: ADMIN_USER.username },
           // #240: pre-seed the claim for pre-hook projects (see note above).
