@@ -95,6 +95,9 @@ jobs:
           # Satisfy compose's `.env` (interpolation defaults + any env_file) from
           # the committed LOCAL-demo template.
           cp .env.local-supabase .env
+          # Its placeholder password lines must not reach the seeder: the per-run values
+          # are generated in the seed step below.
+          sed -i '/^\(export \)\{0,1\}TEST_USER_[A-Z_]*PASSWORD=/d' .env
           # The template's Supabase URL targets host.docker.internal (for the
           # in-container app); the test runs on the RUNNER and reaches the
           # published ports on localhost. Normalize so a .env load can't hand the
@@ -164,6 +167,29 @@ jobs:
 
       - name: Generate project configuration
         run: node scripts/detect-project.js
+
+      - name: Seed the test users locally under random per-run passwords
+        # The RLS tests sign in as the seeded test users. No password literal may exist in
+        # any tracked file (TortoiseWolfe/ScriptHammer#1550), so each one is generated for
+        # this run only, masked BEFORE it reaches $GITHUB_ENV (GitHub only hides stored
+        # repository secrets), and handed to the seeder and to the tests through the
+        # environment. The stack is ephemeral (torn down with -v below), so nothing outlives
+        # the job. The seeder refuses non-local targets.
+        run: |
+          set -euo pipefail
+          for v in SEED_ADMIN_PASSWORD TEST_USER_PRIMARY_PASSWORD TEST_USER_SECONDARY_PASSWORD TEST_USER_TERTIARY_PASSWORD; do
+            pw=$(openssl rand -base64 32)
+            echo "::add-mask::$pw"
+            echo "$v=$pw" >> "$GITHUB_ENV"
+            export "$v=$pw"
+          done
+          echo "TEST_USER_PRIMARY_EMAIL=test@example.com" >> "$GITHUB_ENV"
+          echo "TEST_USER_SECONDARY_EMAIL=test-user-b@example.com" >> "$GITHUB_ENV"
+          echo "TEST_USER_TERTIARY_EMAIL=test-user-c@example.com" >> "$GITHUB_ENV"
+          export TEST_USER_PRIMARY_EMAIL=test@example.com
+          export TEST_USER_SECONDARY_EMAIL=test-user-b@example.com
+          export TEST_USER_TERTIARY_EMAIL=test-user-c@example.com
+          pnpm exec tsx scripts/seed-test-users.ts
 
       - name: Run RLS + provider conformance (pnpm test:rls)
         run: pnpm test:rls

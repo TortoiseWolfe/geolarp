@@ -286,7 +286,7 @@ unchanged, back to 200 within ~2 minutes (watch for `[self-heal]` in
 **Primary** (required):
 
 - Email: `test@example.com`
-- Password: `TestPassword123!`
+- Password: `<test-password-from-your-env-file>`
 
 **Secondary** (optional - for email verification tests):
 
