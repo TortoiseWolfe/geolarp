@@ -135,19 +135,36 @@ const CHARACTER = {
  * The floor follows `mobile-touch-targets.spec.ts`: never lower it to make a
  * run pass. If a disclosure legitimately goes away, change the number and say
  * why in the diff.
+ *
+ * IT RETRIES UNTIL THE FLOOR IS MET (#210). Opening them once, immediately
+ * after `load`, sometimes found only two: the third `<details>` is added by
+ * React once hydration finishes, so the one-shot count raced the re-render and
+ * the whole file flaked on its first attempt in three browsers. Retrying the
+ * open-and-count reaches the same floor a moment later instead of measuring a
+ * page that hydrated mid-count. It still returns the OPEN count, so a helper
+ * that stopped opening anything keeps failing rather than passing on
+ * `all.length`.
  */
 const DISCLOSURE_FLOOR = 3; // the rules primer, "Where you are", the seed footer
+const DISCLOSURE_WAIT_MS = 15000;
 
 async function openDisclosures(
   page: import('@playwright/test').Page
 ): Promise<number> {
-  return page.evaluate(() => {
-    const all = Array.from(document.querySelectorAll('details'));
-    all.forEach((d) => {
-      d.open = true;
+  const deadline = Date.now() + DISCLOSURE_WAIT_MS;
+  let opened = 0;
+  do {
+    opened = await page.evaluate(() => {
+      const all = Array.from(document.querySelectorAll('details'));
+      all.forEach((d) => {
+        d.open = true;
+      });
+      return all.filter((d) => d.open).length;
     });
-    return all.filter((d) => d.open).length;
-  });
+    if (opened >= DISCLOSURE_FLOOR) return opened;
+    await page.waitForTimeout(100);
+  } while (Date.now() < deadline);
+  return opened;
 }
 
 /** WCAG AAA: 7:1 normal text, 4.5:1 large text (>=18pt, or >=14pt bold). */
