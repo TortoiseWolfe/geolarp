@@ -1,7 +1,7 @@
 /**
  * A request to a third party must never carry a personal email address (#198).
  *
- * Three map/3D-model scripts sent `jonpohlner@gmail.com` in their User-Agent,
+ * Three map/3D-model scripts sent a personal address in their User-Agent,
  * which every site they called could read and log. This guard reads every
  * tracked file and fails on an email address that appears on a line setting a
  * User-Agent, including the constant assignment one line above the fetch.
