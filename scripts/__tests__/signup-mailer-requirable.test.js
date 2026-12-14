@@ -31,7 +31,6 @@ const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const WORKFLOW = path.join(ROOT, '.github', 'workflows', 'signup-mailer.yml');
-const DECIDER = path.join(ROOT, 'scripts', 'ci', 'signup-mailer-changes.mjs');
 
 function workflow() {
   return fs.readFileSync(WORKFLOW, 'utf8');
@@ -62,11 +61,11 @@ describe('Signup Mailer can be a required check (#870)', () => {
       'signup-mailer.yml has a trigger `paths:` filter again. That makes it report ' +
         'NOTHING on an unrelated PR, and a required check that never reports is ' +
         'PENDING FOREVER — so the check cannot be required, which is how Conformance ' +
-        'stayed red across six merges (#572). Filter inside the `changes` job instead.'
+        'stayed red across six merges (#572). The suite runs on every PR instead.'
     );
   });
 
-  it('has an aggregate job that reports even when the suite does not run', () => {
+  it('has an aggregate job that reports even when the suite is cancelled or never starts', () => {
     const src = workflow();
     assert.match(
       src,
@@ -82,8 +81,8 @@ describe('Signup Mailer can be a required check (#870)', () => {
     );
     assert.match(
       result,
-      /needs:\s*\[changes,\s*signup-mailer\]/,
-      'the `result` job must depend on both the decider and the suite'
+      /needs:\s*\[signup-mailer\]/,
+      'the `result` job must depend on the suite and nothing else'
     );
   });
 
@@ -100,54 +99,27 @@ describe('Signup Mailer can be a required check (#870)', () => {
     );
   });
 
-  it('the decider can say both yes and no', async () => {
-    // A gate that can only reach one answer is not a gate. Exercised through the real
-    // module rather than a reimplementation of its rule.
-    const { needsSignupMailer, SIGNUP_MAILER_PATHS } = await import(
-      `file://${DECIDER}`
-    );
-
+  it('has no `changes` job: the suite runs on every pull request', () => {
+    const src = workflow();
     assert.ok(
-      needsSignupMailer(['src/components/auth/SignUpForm/SignUpForm.tsx']),
-      'a signup form change must require the suite'
+      !/^\s{2}changes:/m.test(src),
+      'a `changes` job is back. A skipped suite shows as a skipped check next to a ' +
+        'green aggregate that observed nothing (ScriptHammer #1541).'
     );
     assert.ok(
-      needsSignupMailer(['tests/e2e/signup-mailer/whatever.spec.ts']),
-      'a change to the suite itself must require it'
+      !/needs\.changes/.test(src),
+      'something still reads `needs.changes`, and no such job exists'
     );
-    assert.ok(
-      !needsSignupMailer(['README.md', 'src/components/atomic/Card/Card.tsx']),
-      'unrelated UI must NOT require a 25-minute local-stack run'
-    );
-    assert.ok(SIGNUP_MAILER_PATHS.length > 8, 'the path list looks truncated');
   });
 
-  it('covers the paths the old trigger filter missed', async () => {
-    const { needsSignupMailer } = await import(`file://${DECIDER}`);
-    // Each of these moves the verdict without touching anything the old filter named.
-    for (const [f, why] of [
-      [
-        'src/config/captcha.config.ts',
-        'turning captcha on makes the client demand a token local GoTrue never wanted (#353)',
-      ],
-      [
-        'src/lib/auth/email-validator.ts',
-        'decides whether the form submits at all',
-      ],
-      [
-        'src/lib/supabase/client.ts',
-        'session storage after the confirmation link (#845)',
-      ],
-      [
-        'scripts/supabase/set-auth-config.ts',
-        'the mailer URL paths the confirmation link depends on',
-      ],
-      [
-        'pnpm-lock.yaml',
-        'a dependency bump changes client behaviour with no source edit',
-      ],
-    ]) {
-      assert.ok(needsSignupMailer([f]), `${f} must require the suite — ${why}`);
-    }
+  it('has a `signup-mailer` suite job with no `if:` that can skip it', () => {
+    const src = workflow();
+    const start = src.search(/^\s{2}signup-mailer:/m);
+    const end = src.search(/^\s{2}result:/m);
+    assert.ok(start !== -1 && end > start, 'job layout unexpected');
+    assert.ok(
+      !/^\s{4}if:/m.test(src.slice(start, end)),
+      'the suite job has a job-level `if:`: it can skip, and a skip observed nothing'
+    );
   });
 });

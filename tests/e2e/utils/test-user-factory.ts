@@ -21,6 +21,7 @@ import { KeyDerivationService } from '@/lib/messaging/key-derivation';
 import { GroupKeyService } from '@/services/messaging/group-key-service';
 import { isBackendCaptchaProtected } from './captcha-guard';
 import { waitForLoadStateOrGiveUp } from './settle';
+import { TEST_PASSWORD } from '../../helpers/test-password';
 
 /**
  * Key used for PROGRAMMATIC sign-ins in test setup.
@@ -485,7 +486,7 @@ export function generateTestEmail(prefix = 'e2e-test'): string {
 /**
  * Default test password that meets Supabase requirements
  */
-export const DEFAULT_TEST_PASSWORD = 'TestPassword123!';
+export const DEFAULT_TEST_PASSWORD = TEST_PASSWORD;
 
 /**
  * Dismiss cookie consent banner and promotional banners if visible.
@@ -495,7 +496,6 @@ export const DEFAULT_TEST_PASSWORD = 'TestPassword123!';
  *
  * Dismisses:
  * - Cookie consent banner ("Accept All" button)
- * - Promotional countdown banner ("Dismiss countdown banner" button)
  *
  * @param page - Playwright page object
  * @param options - Configuration options
@@ -544,19 +544,6 @@ export async function dismissCookieBanner(
   } catch {
     // Banner not present or already dismissed - continue silently
   }
-
-  // Dismiss promotional countdown banner using force click
-  try {
-    const countdownDismiss = page.getByRole('button', {
-      name: /dismiss countdown banner/i,
-    });
-    if (await countdownDismiss.isVisible({ timeout }).catch(() => false)) {
-      await countdownDismiss.click({ force: true });
-      await page.waitForTimeout(500);
-    }
-  } catch {
-    // Banner not present or already dismissed - continue silently
-  }
 }
 
 /**
@@ -581,7 +568,7 @@ export async function handleReAuthModal(
   password?: string
 ): Promise<boolean> {
   const testPassword =
-    password || process.env.TEST_USER_PRIMARY_PASSWORD || 'TestPassword123!';
+    password || process.env.TEST_USER_PRIMARY_PASSWORD || TEST_PASSWORD;
 
   // Check if the CURRENT user's private key is in IndexedDB. After the
   // batch 7c migration, keys live in MessagingDB.messaging_private_keys
@@ -923,7 +910,7 @@ export async function handleReAuthModal(
  */
 export async function handleEncryptionSetup(
   page: Page,
-  messagingPassword = 'TestMessaging123!'
+  messagingPassword = TEST_PASSWORD
 ): Promise<boolean> {
   // Check if we're on the setup page
   const url = page.url();
@@ -1717,17 +1704,6 @@ export async function openAuthedPage(
 ): Promise<OpenedParticipant> {
   const context = await browser.newContext({
     storageState: { cookies: [], origins: [] },
-  });
-  // The promotional countdown banner is fixed at the top right from 31 Oct to
-  // 31 Dec and sits over message bubbles' Edit/Delete buttons. It mounts after
-  // hydration, so dismissCookieBanner (which checks once) can run before it
-  // exists. Seed its own dismissal key so it never renders in these contexts.
-  await context.addInitScript(() => {
-    try {
-      localStorage.setItem('countdown-dismissed', String(Date.now()));
-    } catch {
-      // storage unavailable: the banner shows, tests that need it dismiss it
-    }
   });
   const page = await context.newPage();
   await injectSessionIntoPage(page, session);
