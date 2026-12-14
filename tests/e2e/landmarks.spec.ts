@@ -7,6 +7,7 @@ import {
   dismissCookieBanner,
   type IsolatedAdmin,
 } from './utils/test-user-factory';
+import { waitForLoadStateOrGiveUp } from './utils/settle';
 import { join } from 'node:path';
 
 /**
@@ -243,6 +244,11 @@ test.describe('Landmarks and skip link', () => {
     // not the first tab stop bypasses nothing, and one that only scrolls leaves
     // focus in the nav so the next Tab walks the whole menu again.
     await page.goto('/docs', { waitUntil: 'domcontentloaded' });
+    // Wait for hydration to complete before interacting — the skip link target
+    // (#main-content) is inside an ErrorBoundary and can be replaced during
+    // hydration, dropping focus to body if Enter lands too early (#209).
+    await waitForLoadStateOrGiveUp(page, 'load');
+    await page.waitForTimeout(1200);
     await page.keyboard.press('Tab');
 
     const focused = page.locator('a[data-skip-link]');
