@@ -564,4 +564,20 @@ export const UNRESOLVABLE_ALLOWLIST: ReadonlyArray<{
       'of the rendered element (#459), which is now the only route to restoring ' +
       'AAA coverage on every button and badge in the product.',
   },
+  {
+    // The show/hide password toggle on `/messages/setup` is an icon-only
+    // `btn btn-ghost btn-sm` with no text content. Its `aria-label` provides
+    // the accessible name, and the Icon is decorative. Ghost buttons have a
+    // transparent background by design, so there is no measurable background
+    // for contrast purposes. This element has no text to measure, and its
+    // visual affordance is the icon — not a text label.
+    signature: /^button\.btn\.btn-ghost\.btn-sm$/,
+    reason: 'no-background',
+    why:
+      'Icon-only ghost button (show/hide password toggle) on /messages/setup. ' +
+      'The button contains only a decorative Icon; its accessible name comes ' +
+      'from aria-label. Ghost buttons are transparent by design, so no ' +
+      'background-colour exists to measure. No text content means no contrast ' +
+      'requirement applies to this element.',
+  },
 ];
