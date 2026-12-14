@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { gotoWithEngineRetry } from '../utils/webkit-goto';
 
 /**
  * Every buy button on /pricing must lead somewhere you can actually buy.
@@ -37,7 +38,7 @@ const MIN_CHECKOUT_LINKS = 5;
 
 test.describe('pricing → checkout links', () => {
   test('every advertised package resolves to a real one', async ({ page }) => {
-    await page.goto('/pricing');
+    await gotoWithEngineRetry(page, '/pricing');
     await page.waitForLoadState('networkidle');
 
     // Two attribute filters rather than one substring. The app sets
@@ -97,7 +98,10 @@ test.describe('pricing → checkout links', () => {
     for (const sku of unique) {
       // Trailing slash matches the app's `trailingSlash` setting; without it every
       // navigation eats a redirect.
-      await page.goto(`/checkout/?sku=${encodeURIComponent(sku)}`);
+      await gotoWithEngineRetry(
+        page,
+        `/checkout/?sku=${encodeURIComponent(sku)}`
+      );
       // The catalog is fetched client-side, so the dead-end copy and the order
       // summary both arrive after hydration. Wait for one of them rather than
       // sampling immediately, or a slow fetch reads as a pass.
@@ -151,7 +155,7 @@ test.describe('pricing → checkout links', () => {
   test('a package that cannot be bought offers no way to try', async ({
     page,
   }) => {
-    await page.goto('/pricing');
+    await gotoWithEngineRetry(page, '/pricing');
     await page.waitForLoadState('networkidle');
 
     const soon = page.locator('[data-testid="coming-soon"]');

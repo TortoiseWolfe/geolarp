@@ -17,6 +17,7 @@ import {
   performSignIn,
 } from '../utils/test-user-factory';
 import { TEST_PASSWORD } from '../../helpers/test-password';
+import { gotoWithEngineRetry } from '../utils/webkit-goto';
 
 // Use pre-existing test users (must exist in Supabase)
 const testUser = {
@@ -102,7 +103,9 @@ test.describe('Protected Routes E2E', () => {
     ];
 
     // Check auth is valid — WebKit sometimes fails to restore the session
-    await page.goto('/profile', { waitUntil: 'domcontentloaded' });
+    await gotoWithEngineRetry(page, '/profile', {
+      waitUntil: 'domcontentloaded',
+    });
     if (page.url().includes('/sign-in')) {
       testInfo.skip(
         true,
@@ -112,7 +115,9 @@ test.describe('Protected Routes E2E', () => {
     }
 
     for (const route of protectedRoutes) {
-      await page.goto(route.path, { waitUntil: 'domcontentloaded' });
+      await gotoWithEngineRetry(page, route.path, {
+        waitUntil: 'domcontentloaded',
+      });
       // Next.js adds trailing slashes - match with or without
       await expect(page).toHaveURL(new RegExp(`${route.path}/?$`));
       await expect(
@@ -210,7 +215,9 @@ test.describe('Protected Routes E2E', () => {
   test('should preserve session across page navigation', async ({ page }) => {
     // Already authenticated via storageState
     // Navigate between protected routes (Next.js adds trailing slashes)
-    await page.goto('/profile', { waitUntil: 'domcontentloaded' });
+    await gotoWithEngineRetry(page, '/profile', {
+      waitUntil: 'domcontentloaded',
+    });
     await expect(page).toHaveURL(/\/profile\/?$/);
 
     await page.goto('/account', { waitUntil: 'domcontentloaded' });
@@ -226,7 +233,9 @@ test.describe('Protected Routes E2E', () => {
   test('should handle session expiration gracefully', async ({ page }) => {
     // Already authenticated via storageState
     // Navigate to a page first to confirm auth works
-    await page.goto('/profile', { waitUntil: 'domcontentloaded' });
+    await gotoWithEngineRetry(page, '/profile', {
+      waitUntil: 'domcontentloaded',
+    });
     await expect(page).toHaveURL(/\/profile\/?$/);
 
     // Clear session storage to simulate expired session
@@ -236,7 +245,9 @@ test.describe('Protected Routes E2E', () => {
     });
 
     // Try to access protected route
-    await page.goto('/profile', { waitUntil: 'domcontentloaded' });
+    await gotoWithEngineRetry(page, '/profile', {
+      waitUntil: 'domcontentloaded',
+    });
 
     // Verify redirected to sign-in (may include returnUrl query param)
     await page.waitForURL(/\/sign-in/);
