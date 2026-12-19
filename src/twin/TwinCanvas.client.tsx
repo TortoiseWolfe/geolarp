@@ -1299,21 +1299,32 @@ function TwinCanvasInner({
     flyToModel,
     flyTo,
   } = useWarehouseEditor({ slug, warehouseModels, requestOrbit });
+  // Missionary Ridge on I-24 — highest point on I-24 overlooking Chattanooga.
+  // Wide ENU coordinates (atlasBox frame): ~3440 m east, ~2285 m south of center.
+  // Added for greg-twin-shots lane (2026-12-18).
+  const MISSIONARY_RIDGE_POS = useMemo(() => ({ x: 3440, z: 2285 }), []);
   // In-diorama fly-to for the embedded twin (#332): once WideCity reports the
   // twin's wide-frame position, prepend a camera-jump button to the HUD dock so
   // the exhibit is reachable without leaving the map (this replaces the retired
   // "As-built demo" page link). Non-wide sites never fire onTwinPlaced, so
   // embeddedTwinPos stays null and this is inert.
   const hudLinks = useMemo<HudLink[]>(() => {
-    if (!embeddedTwinPos) return links;
-    return [
-      {
+    const extra: HudLink[] = [];
+    if (embeddedTwinPos) {
+      extra.push({
         label: embeddedTwinPos.label,
         onClick: () => flyTo(embeddedTwinPos.x, embeddedTwinPos.z, 60),
-      },
-      ...links,
-    ];
-  }, [links, embeddedTwinPos, flyTo]);
+      });
+    }
+    // Missionary Ridge shortcut for Chattanooga twin (greg-twin-shots lane)
+    if (slug === 'chatt' && wide) {
+      extra.push({
+        label: 'Missionary Ridge (I-24)',
+        onClick: () => flyTo(MISSIONARY_RIDGE_POS.x, MISSIONARY_RIDGE_POS.z, 80),
+      });
+    }
+    return [...extra, ...links];
+  }, [links, embeddedTwinPos, flyTo, slug, wide, MISSIONARY_RIDGE_POS]);
   // Click-away deselect (iter 5): pointer-missed fires for clicks that hit
   // no scene object — but an orbit DRAG that ends over empty sky must not
   // deselect, so gate on the same 12px travel grain as the select gate.
