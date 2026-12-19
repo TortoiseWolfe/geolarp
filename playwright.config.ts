@@ -50,6 +50,14 @@ const MSG_ISO_GLOBS = [
   '**/messaging/group-chat-multiuser.spec.ts',
 ];
 
+/**
+ * Specs that only make sense in desktop Chromium. The fly-camera pose round trip reads the
+ * system clipboard (a Chromium-only permission grant) and flies with the keyboard, so on
+ * Firefox, WebKit and the touch viewports it could only ever report a skip. Ignoring it there
+ * keeps "0 skipped" honest instead of hiding the skip inside the spec.
+ */
+const DESKTOP_CHROMIUM_ONLY = ['**/twin-fly-pose.spec.ts'];
+
 /* Parallelism for the iso projects is driven by Playwright's `--workers` CLI
  * flag passed per CI job (so only the iso shard runs workers>1; gen/serial msg
  * stay at the global `workers:1`). Locally, `fullyParallel` on the iso project
@@ -289,6 +297,7 @@ export default defineConfig({
         '**/basepath/**', // basePath project only (root-anchored build here)
         '**/signup-mailer/**', // local-Mailpit only — playwright.signup-mailer.config.ts
         '**/smoke/**', // live-prod only — playwright.smoke.config.ts
+        ...DESKTOP_CHROMIUM_ONLY,
       ],
       dependencies: ['setup'],
       use: {
@@ -330,6 +339,7 @@ export default defineConfig({
         '**/basepath/**', // basePath project only (root-anchored build here)
         '**/signup-mailer/**', // local-Mailpit only — playwright.signup-mailer.config.ts
         '**/smoke/**', // live-prod only — playwright.smoke.config.ts
+        ...DESKTOP_CHROMIUM_ONLY,
       ],
       dependencies: ['setup'],
       use: {
@@ -350,6 +360,7 @@ export default defineConfig({
           '**/basepath/**', // basePath project only (root-anchored build here)
           '**/signup-mailer/**', // local-Mailpit only — playwright.signup-mailer.config.ts
           '**/smoke/**', // live-prod only — playwright.smoke.config.ts
+          ...DESKTOP_CHROMIUM_ONLY,
         ],
         dependencies: ['setup'],
         use: {
@@ -371,6 +382,7 @@ export default defineConfig({
           '**/basepath/**', // basePath project only (root-anchored build here)
           '**/signup-mailer/**', // local-Mailpit only — playwright.signup-mailer.config.ts
           '**/smoke/**', // live-prod only — playwright.smoke.config.ts
+          ...DESKTOP_CHROMIUM_ONLY,
         ],
         dependencies: ['setup'],
         use: {
