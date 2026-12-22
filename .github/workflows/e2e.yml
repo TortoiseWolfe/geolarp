@@ -891,7 +891,7 @@ jobs:
           scripts/ci/playwright-in-container.sh test \
             --project="$PROJECT" \
             --shard="$SHARD" \
-            --reporter=blob,./tests/e2e/reporters/assertion-count-reporter.ts \
+            --reporter=list,blob,./tests/e2e/reporters/assertion-count-reporter.ts \
             --trace=on-first-retry \
             --no-deps \
             $WORKERS_FLAG
