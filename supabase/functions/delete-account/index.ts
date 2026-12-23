@@ -59,19 +59,27 @@ const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 async function removeUserFiles(
   admin: ReturnType<typeof createClient>,
   bucket: string,
-  userId: string
+  folder: string
 ): Promise<boolean> {
   const files = admin.storage.from(bucket);
   // Removed objects drop out of the listing, so always read the first page. The
   // pass limit stops a file that will not delete from looping forever.
   for (let pass = 0; pass < 20; pass++) {
-    const { data, error } = await files.list(userId, { limit: 100 });
+    const { data, error } = await files.list(folder, { limit: 100 });
     if (error) return false;
     if (!data?.length) return true;
-    const { error: removeError } = await files.remove(
-      data.map((file) => `${userId}/${file.name}`)
-    );
-    if (removeError) return false;
+    const paths: string[] = [];
+    for (const entry of data) {
+      const path = `${folder}/${entry.name}`;
+      // A listing shows a subfolder as an entry with no id. The app writes none,
+      // but the upload policy does not forbid them.
+      if (entry.id) paths.push(path);
+      else if (!(await removeUserFiles(admin, bucket, path))) return false;
+    }
+    if (paths.length) {
+      const { error: removeError } = await files.remove(paths);
+      if (removeError) return false;
+    }
   }
   return false;
 }
