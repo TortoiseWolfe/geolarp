@@ -191,15 +191,14 @@ export class GDPRService {
         participant_2_id: string;
         participant_1: { username: string | null } | null;
         participant_2: { username: string | null } | null;
+        departed_public_key?: JsonWebKey | null;
       };
       const { data: conversations, error: conversationsError } =
         (await msgClient
           .from('conversations')
           .select(
             `
-          id,
-          participant_1_id,
-          participant_2_id,
+          *,
           participant_1:user_profiles!conversations_participant_1_id_fkey(username),
           participant_2:user_profiles!conversations_participant_2_id_fkey(username)
         `
@@ -294,8 +293,11 @@ export class GDPRService {
             ? conv.participant_2_id
             : conv.participant_1_id;
 
-        const otherUsername =
-          conv.participant_1_id === user.id
+        // No other id: that person deleted their account and the chat stayed
+        // readable through the public key kept on it (#221).
+        const otherUsername = !otherParticipantId
+          ? 'Deleted User'
+          : conv.participant_1_id === user.id
             ? conv.participant_2?.username || 'Unknown'
             : conv.participant_1?.username || 'Unknown';
 
@@ -316,8 +318,9 @@ export class GDPRService {
         // getPrivateKey() returns a non-extractable CryptoKey directly;
         // no JWK import step needed.
         const privateKey = await encryptionService.getPrivateKey(user.id);
-        const otherPublicKey =
-          await keyManagementService.getUserPublicKey(otherParticipantId);
+        const otherPublicKey = otherParticipantId
+          ? await keyManagementService.getUserPublicKey(otherParticipantId)
+          : (conv.departed_public_key ?? null);
 
         if (!privateKey || !otherPublicKey) {
           // Cannot decrypt messages without keys - skip this conversation

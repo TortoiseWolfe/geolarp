@@ -95,6 +95,10 @@ export function isConversationCached(conversationId: string): boolean {
   return conversationCache.has(conversationId);
 }
 
+/** Shown when the other side of a 1-to-1 chat has deleted their account. */
+const DEPARTED_CHAT_MESSAGE =
+  'This person deleted their account. You can still read this chat, but you cannot send to it.';
+
 /**
  * Pre-populate conversation cache so sendMessage works offline.
  * Also pre-fetches the recipient's public key so getUserPublicKey
@@ -289,10 +293,7 @@ export class MessageService {
             : conversation.participant_1_id;
 
         if (!recipientId) {
-          throw new ValidationError(
-            'Invalid conversation: no recipient found',
-            'conversation_id'
-          );
+          throw new ValidationError(DEPARTED_CHAT_MESSAGE, 'conversation_id');
         }
 
         // Invalidate shared secret cache if sender's keys changed
@@ -610,18 +611,14 @@ export class MessageService {
           ? conversation.participant_2_id
           : conversation.participant_1_id;
 
-      if (!otherParticipantId) {
-        throw new ValidationError(
-          'Invalid conversation: no recipient found',
-          'conversationId'
-        );
-      }
+      // NULL on a 1-to-1 chat means the other person deleted their account
+      // (#221). Their public key stays on the chat so this side can still read it.
 
       // Get both users' profiles for display names
-      const profiles = await this.provider.getProfiles(ctx, [
-        user.id,
-        otherParticipantId,
-      ]);
+      const profiles = await this.provider.getProfiles(
+        ctx,
+        otherParticipantId ? [user.id, otherParticipantId] : [user.id]
+      );
 
       const profileMap = new Map<string, UserProfile>();
       profiles.forEach((profile) => {
@@ -660,8 +657,9 @@ export class MessageService {
       logger.debug('Fetching public key for other user', {
         otherParticipantId,
       });
-      const otherPublicKey =
-        await keyManagementService.getUserPublicKey(otherParticipantId);
+      const otherPublicKey = otherParticipantId
+        ? await keyManagementService.getUserPublicKey(otherParticipantId)
+        : (conversation.departed_public_key as JsonWebKey | null);
       logger.debug('Other user public key', {
         status: otherPublicKey ? 'FOUND' : 'MISSING',
       });
@@ -711,7 +709,7 @@ export class MessageService {
       const otherKeyFingerprint = otherPublicKey?.x?.slice(0, 8) ?? 'null';
       logger.debug('getMessageHistory decrypt', {
         myIdPrefix: user.id.slice(0, 8),
-        otherIdPrefix: otherParticipantId.slice(0, 8),
+        otherIdPrefix: otherParticipantId?.slice(0, 8),
         otherPubKey: otherKeyFingerprint,
         msgCount: messagesToDecrypt.length,
       });
@@ -1116,10 +1114,7 @@ export class MessageService {
             : conversation.participant_1_id;
 
         if (!recipientId) {
-          throw new ValidationError(
-            'Invalid conversation: no recipient found',
-            'conversation_id'
-          );
+          throw new ValidationError(DEPARTED_CHAT_MESSAGE, 'conversation_id');
         }
 
         // Get sender's derived keys from memory (with cache restore fallback)

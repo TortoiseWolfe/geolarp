@@ -2067,9 +2067,8 @@ GRANT EXECUTE ON FUNCTION admin_messaging_trends(TIMESTAMPTZ, TIMESTAMPTZ, INT) 
 -- NO group_name. The admin sees "conversation abc has 800 messages", not
 -- "Alice and Bob have 800 messages".
 --
--- participant_count: the check_group_participants constraint guarantees
--- both participant columns are NOT NULL for is_group=FALSE, so direct
--- chats are hard-coded to 2. Groups count active conversation_members.
+-- participant_count: direct chats are reported as 2, including one whose
+-- other participant has since deleted their account (#221). Groups count active conversation_members.
 --
 -- message_count: non-deleted, non-system. 'member_joined' etc. are
 -- protocol noise, not user traffic.
@@ -3040,7 +3039,9 @@ ALTER TABLE conversations
 -- Drop existing constraint if it exists (for idempotency)
 ALTER TABLE conversations DROP CONSTRAINT IF EXISTS check_group_participants;
 ALTER TABLE conversations ADD CONSTRAINT check_group_participants CHECK (
-  (is_group = false AND participant_1_id IS NOT NULL AND participant_2_id IS NOT NULL)
+  -- #221: a 1-to-1 chat outlives one deleted participant (that side is NULL).
+  -- With both gone the chat is deleted (keep_direct_chat_for_survivor below).
+  (is_group = false AND (participant_1_id IS NOT NULL OR participant_2_id IS NOT NULL))
   OR
   -- #247: created_by may be NULL for a group whose creator has been deleted
   -- (right-to-erasure). The group survives for its remaining members; the
@@ -3064,6 +3065,68 @@ ALTER TABLE conversations DROP CONSTRAINT IF EXISTS conversations_created_by_fke
 ALTER TABLE conversations
   ADD CONSTRAINT conversations_created_by_fkey
   FOREIGN KEY (created_by) REFERENCES user_profiles(id) ON DELETE SET NULL;
+
+-- #221: deleting an account must not remove the OTHER person's messages.
+-- participant_*_id cascade from user_profiles, so without this the whole 1-to-1
+-- chat went with whichever side left. The survivor's own messages are encrypted
+-- with ECDH(their private key, the departed person's public key), so that public
+-- key is kept on the chat; without it the messages survive but cannot be read.
+-- The departed person's messages, private data and key rows still cascade away.
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS departed_public_key JSONB;
+COMMENT ON COLUMN conversations.departed_public_key IS
+  'Public ECDH JWK of a deleted 1-to-1 participant, kept so the other person can still read the chat (#221).';
+
+CREATE OR REPLACE FUNCTION keep_direct_chat_for_survivor()
+RETURNS TRIGGER
+SECURITY DEFINER
+SET search_path = public
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  chat RECORD;
+  departed_key JSONB;
+BEGIN
+  -- The key the other person's client has been using: newest unrevoked, else
+  -- the newest of any.
+  SELECT public_key INTO departed_key
+  FROM user_encryption_keys
+  WHERE user_id = OLD.id
+  ORDER BY revoked ASC, created_at DESC
+  LIMIT 1;
+
+  -- FOR UPDATE so two people deleting at once see each other's change.
+  FOR chat IN
+    SELECT id, participant_1_id, participant_2_id
+    FROM conversations
+    WHERE is_group = FALSE
+      AND (participant_1_id = OLD.id OR participant_2_id = OLD.id)
+    ORDER BY id
+    FOR UPDATE
+  LOOP
+    IF chat.participant_1_id IS NULL OR chat.participant_2_id IS NULL THEN
+      -- The other side left earlier: nobody remains to read it.
+      DELETE FROM conversations WHERE id = chat.id;
+    ELSIF chat.participant_1_id = OLD.id THEN
+      UPDATE conversations
+      SET participant_1_id = NULL, departed_public_key = departed_key
+      WHERE id = chat.id;
+    ELSE
+      UPDATE conversations
+      SET participant_2_id = NULL, departed_public_key = departed_key
+      WHERE id = chat.id;
+    END IF;
+  END LOOP;
+
+  RETURN OLD;
+END;
+$$;
+
+-- BEFORE DELETE: runs while the departing person's key rows still exist, and
+-- leaves the participant cascade nothing to remove.
+DROP TRIGGER IF EXISTS before_profile_delete_keep_direct_chats ON user_profiles;
+CREATE TRIGGER before_profile_delete_keep_direct_chats
+  BEFORE DELETE ON user_profiles
+  FOR EACH ROW EXECUTE FUNCTION keep_direct_chat_for_survivor();
 
 -- T007: Add key_version column to messages table
 ALTER TABLE messages

@@ -511,6 +511,57 @@ describe('MessageService', () => {
       }
     }
 
+    // #221: the other side deleted their account; the chat and its key stayed.
+    const departedConv = {
+      participant_1_id: CURRENT_USER_ID,
+      participant_2_id: null,
+      is_group: false,
+      departed_public_key: { kty: 'EC', crv: 'P-256', x: 'gone', y: 'gone' },
+    };
+
+    it('decrypts with the key kept on the chat when the other account is deleted', async () => {
+      wireHistory([{ ...messageRow, sender_id: CURRENT_USER_ID }], () =>
+        Promise.resolve('mine, still readable')
+      );
+      const base = mockMsgFrom.getMockImplementation()!;
+      mockMsgFrom.mockImplementation((table: string) =>
+        table === 'conversations'
+          ? createMockQueryBuilder(departedConv, null)
+          : base(table)
+      );
+      const lookup = vi.mocked(keyManagementService.getUserPublicKey);
+      lookup.mockClear();
+      const importKey = vi.spyOn(crypto.subtle, 'importKey');
+
+      const result = await messageService.getMessageHistory(CONVERSATION_ID);
+
+      expect(result.messages[0].content).toBe('mine, still readable');
+      expect(lookup).not.toHaveBeenCalled();
+      expect(importKey).toHaveBeenCalledWith(
+        'jwk',
+        departedConv.departed_public_key,
+        expect.anything(),
+        false,
+        []
+      );
+    });
+
+    it('refuses to send to a chat whose other account is deleted', async () => {
+      mockMsgFrom.mockImplementation((table: string) =>
+        createMockQueryBuilder(
+          table === 'conversations' ? departedConv : null,
+          null
+        )
+      );
+
+      await expect(
+        messageService.sendMessage({
+          conversation_id: 'departed-conversation',
+          content: 'anyone there?',
+        })
+      ).rejects.toThrow('This person deleted their account');
+    });
+
     it('fetches and decrypts messages (happy path)', async () => {
       wireHistory([messageRow], () => Promise.resolve('hello!'));
 

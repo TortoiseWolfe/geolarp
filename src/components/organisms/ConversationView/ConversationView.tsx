@@ -78,6 +78,8 @@ export default function ConversationView({
   const cursorRef = useRef<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [participantName, setParticipantName] = useState('Unknown User');
+  // The other side of a 1-to-1 chat deleted their account: read-only (#221).
+  const [isDeparted, setIsDeparted] = useState(false);
 
   // ── Participant resolution ─────────────────────────────────────────
   // Two-hop query: conversations → user_profiles. Dynamic import keeps
@@ -128,6 +130,12 @@ export default function ConversationView({
         conversation.participant_1_id === user.id
           ? conversation.participant_2_id
           : conversation.participant_1_id;
+
+      if (!conversation.is_group && !otherParticipantId) {
+        setIsDeparted(true);
+        setParticipantName(resolveParticipantName(null, false));
+        return;
+      }
 
       const { data: profile, error: profileError } = await supabase
         .from('user_profiles')
@@ -236,6 +244,7 @@ export default function ConversationView({
   // of the message list (FR-019 from the original page).
   useEffect(() => {
     setOptimisticMessages([]);
+    setIsDeparted(false);
     loadConversationInfo().then(() => loadMessages());
   }, [conversationId, loadConversationInfo, loadMessages]);
 
@@ -396,6 +405,7 @@ export default function ConversationView({
           loading={loading}
           sending={sending}
           participantName={participantName}
+          isDeparted={isDeparted}
           className="min-h-0 flex-1"
         />
       </ErrorBoundary>
