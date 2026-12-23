@@ -11,8 +11,11 @@
  *   - verifies the caller owns the subscription (JWT + template_user_id check),
  *   - refuses a retry that falls inside an already-fired backoff window
  *     (returns 429 + the next eligible date), gating manual retries against
- *     subscriptionConfig.retrySchedule = [1, 3, 7] days,
- *   - marks the next unfired retry_schedule flag (day_1 → day_3 → day_7),
+ *     subscriptionConfig.retrySchedule = [1, 3, 7] days: the first retry is
+ *     immediate, the second 2 days after it, the third 4 days after that,
+ *   - marks the next unfired retry_schedule flag (day_1 → day_3 → day_7) and
+ *     stamps `last_retry_at`, only if the schedule is still the one it read, so
+ *     simultaneous requests fire one stage between them,
  *   - records a `payment_retry` audit row.
  * The actual provider charge is completed asynchronously by the provider's own
  * dunning + our webhook (invoice.payment_succeeded → status='active'). When live
@@ -46,7 +49,17 @@ const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const RETRY_SCHEDULE_DAYS = [1, 3, 7] as const;
 const RETRY_STAGES = ['day_1', 'day_3', 'day_7'] as const;
 type RetryStage = (typeof RETRY_STAGES)[number];
-type RetrySchedule = Record<RetryStage, boolean>;
+type RetrySchedule = Record<RetryStage, boolean> & { last_retry_at?: string };
+
+const DAY_MS = 86_400_000;
+
+/** When stage `idx` opens, given the previous stage fired at `lastRetryAt`. */
+function opensAt(idx: number, lastRetryAt: number): number {
+  return (
+    lastRetryAt +
+    (RETRY_SCHEDULE_DAYS[idx] - RETRY_SCHEDULE_DAYS[idx - 1]) * DAY_MS
+  );
+}
 
 interface RequestBody {
   subscription_id?: string;
@@ -124,6 +137,18 @@ serve(async (req) => {
         429
       );
     }
+    const now = Date.now();
+    const lastRetryAt = Date.parse(schedule.last_retry_at ?? '');
+    if (nextIdx > 0 && now < opensAt(nextIdx, lastRetryAt)) {
+      return jsonResponse(
+        req,
+        {
+          error: 'Retry not available yet. Please wait before trying again.',
+          next_retry_at: new Date(opensAt(nextIdx, lastRetryAt)).toISOString(),
+        },
+        429
+      );
+    }
     const stage = RETRY_STAGES[nextIdx];
 
     // TODO (live-creds leg): with STRIPE_SECRET_KEY / PayPal creds configured,
@@ -132,13 +157,30 @@ serve(async (req) => {
     // 'active'. Without creds we only advance the dunning schedule + audit; the
     // provider's own retry + our webhook complete the recovery.
 
-    const updatedSchedule: RetrySchedule = { ...schedule, [stage]: true };
-    const { error: updateErr } = await admin
+    const updatedSchedule: RetrySchedule = {
+      ...schedule,
+      [stage]: true,
+      last_retry_at: new Date(now).toISOString(),
+    };
+    // Compare-and-set: a second request that read the same schedule matches no row.
+    const update = admin
       .from('subscriptions')
       .update({ retry_schedule: updatedSchedule })
       .eq('id', subscriptionId);
+    const { data: claimed, error: updateErr } = await (
+      sub.retry_schedule === null
+        ? update.is('retry_schedule', null)
+        : update.eq('retry_schedule', JSON.stringify(sub.retry_schedule))
+    ).select('id');
     if (updateErr) {
       return jsonResponse(req, { error: updateErr.message }, 500);
+    }
+    if (!claimed?.length) {
+      return jsonResponse(
+        req,
+        { error: 'A retry is already in progress.', next_retry_at: null },
+        429
+      );
     }
 
     // Best-effort audit row; never fail the retry on an audit-write hiccup.
@@ -158,9 +200,11 @@ serve(async (req) => {
         () => {}
       );
 
-    // The next eligible retry date = grace_period_expires (the window the
-    // remaining stages are gated within), or null when unknown.
-    const nextRetryAt = sub.grace_period_expires ?? null;
+    // When the next stage opens; after the last one, when the grace period ends.
+    const nextRetryAt =
+      nextIdx + 1 < RETRY_STAGES.length
+        ? new Date(opensAt(nextIdx + 1, now)).toISOString()
+        : (sub.grace_period_expires ?? null);
 
     return jsonResponse(req, {
       success: true,

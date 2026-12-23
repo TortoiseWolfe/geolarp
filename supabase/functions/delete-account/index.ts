@@ -35,7 +35,8 @@
  *     caller-supplied id would let any authenticated user delete anyone.
  *   - The JWT is verified with the anon key (see _shared/auth.ts) before the service-role
  *     client is constructed.
- *   - `admin.deleteUser` is the only privileged call, and it is scoped to that id.
+ *   - `admin.deleteUser` and the file removal below are the only privileged writes,
+ *     and both are scoped to that id (files live under a `<userId>/` folder).
  *   - Deletion is verified after the fact rather than trusted. The bug this replaces was
  *     precisely a delete that reported success while doing nothing, so reporting success
  *     without confirming it would repeat the defect in a new place.
@@ -49,6 +50,31 @@ import { getAuthenticatedUserId, UnauthorizedError } from '../_shared/auth.ts';
 const supabaseUrl =
   Deno.env.get('SUPABASE_URL') ?? Deno.env.get('NEXT_PUBLIC_SUPABASE_URL')!;
 const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+
+/**
+ * Stored files carry no foreign key to the account, so no cascade reaches them:
+ * without this the deleted person's avatar stayed publicly downloadable.
+ * Returns false if anything could not be removed.
+ */
+async function removeUserFiles(
+  admin: ReturnType<typeof createClient>,
+  bucket: string,
+  userId: string
+): Promise<boolean> {
+  const files = admin.storage.from(bucket);
+  // Removed objects drop out of the listing, so always read the first page. The
+  // pass limit stops a file that will not delete from looping forever.
+  for (let pass = 0; pass < 20; pass++) {
+    const { data, error } = await files.list(userId, { limit: 100 });
+    if (error) return false;
+    if (!data?.length) return true;
+    const { error: removeError } = await files.remove(
+      data.map((file) => `${userId}/${file.name}`)
+    );
+    if (removeError) return false;
+  }
+  return false;
+}
 
 serve(async (req: Request) => {
   const preflight = handleCors(req);
@@ -76,6 +102,20 @@ serve(async (req: Request) => {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 
+  // Read before deleting: intake files belong to an order, and an order that
+  // outlives the account must keep its files.
+  const { count: orderCount, error: orderError } = await admin
+    .from('orders')
+    .select('id', { count: 'exact', head: true })
+    .eq('buyer_user_id', userId);
+  if (orderError) {
+    return jsonResponse(
+      req,
+      { error: `Failed to delete account: ${orderError.message}` },
+      500
+    );
+  }
+
   const { error: deleteError } = await admin.auth.admin.deleteUser(userId);
 
   if (deleteError) {
@@ -96,6 +136,17 @@ serve(async (req: Request) => {
       { error: 'Account deletion reported success but the user still exists' },
       500
     );
+  }
+
+  // Only after the account is confirmed gone, so a refused deletion keeps its files.
+  const buckets = orderCount ? ['avatars'] : ['avatars', 'intake-uploads'];
+  for (const bucket of buckets) {
+    if (!(await removeUserFiles(admin, bucket, userId))) {
+      // The account is already gone and the caller cannot retry, so say it here.
+      console.error(
+        `delete-account: files left in ${bucket}/${userId} need removing`
+      );
+    }
   }
 
   return jsonResponse(req, { success: true });
