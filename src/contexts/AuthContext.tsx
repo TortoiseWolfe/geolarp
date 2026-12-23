@@ -259,8 +259,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // passes the validity guard above — and the callback page owns its
         // own error/redirect handling (issue #154).
         if (!window.location.pathname.includes('/auth/callback')) {
-          logger.info('Cross-tab sign-out detected, redirecting to home');
-          window.location.href = getInternalUrl('/');
+          // Account deletion flow: the modal on /account calls signOut({ scope: 'local' })
+          // after the edge function deletes the user. This clears the token and would
+          // look like a cross-tab sign-out. The modal sets a sessionStorage flag to
+          // signal this case so we don't redirect to home — it handles navigation
+          // to /sign-in?message=account_deleted itself.
+          const isAccountDeletion =
+            typeof sessionStorage !== 'undefined' &&
+            sessionStorage.getItem('account_deletion_in_progress') === 'true';
+          if (!isAccountDeletion) {
+            logger.info('Cross-tab sign-out detected, redirecting to home');
+            window.location.href = getInternalUrl('/');
+          } else {
+            logger.info(
+              'Account deletion sign-out detected, skipping home redirect'
+            );
+          }
         }
         return;
       }

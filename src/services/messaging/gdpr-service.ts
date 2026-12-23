@@ -612,8 +612,11 @@ export class GDPRService {
         );
       }
 
-      // Step 3: Sign out (user no longer exists)
-      await supabase.auth.signOut();
+      // Step 3: Sign out with LOCAL scope only (user no longer exists).
+      // Global scope would revoke sessions in other shards and trigger
+      // AuthContext's cross-tab redirect to home, racing with the modal's
+      // router.push to /sign-in?message=account_deleted.
+      await supabase.auth.signOut({ scope: 'local' });
     } catch (error) {
       if (
         error instanceof AuthenticationError ||
