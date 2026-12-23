@@ -102,6 +102,20 @@ describe('the OAuth buttons can render at all (#134)', () => {
   });
 });
 
+describe('the hosted E2E build can render the buttons too (#228)', () => {
+  const wf = read('.github/workflows/e2e.yml');
+
+  for (const { flag } of PROVIDERS) {
+    it(`e2e.yml passes ${flag} from vars into the build`, () => {
+      assert.match(
+        wf,
+        new RegExp(`^\\s*${flag}:\\s*\\$\\{\\{\\s*vars\\.${flag}\\s*\\}\\}`, 'm'),
+        `e2e.yml does not pass ${flag}, so the hosted oauth-csrf specs find no button`
+      );
+    });
+  }
+});
+
 describe('an inherited client id cannot be paired with a real secret (#134)', () => {
   const setter = read(SETTER);
   const config = read(CONFIG);

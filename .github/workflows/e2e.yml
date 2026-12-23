@@ -236,6 +236,11 @@ jobs:
           # it away from precisely the runs that need it. deploy.yml must never
           # set this; scripts/__tests__/e2e-map-handle.test.js enforces that.
           NEXT_PUBLIC_E2E: 'true'
+          # The sign-in buttons are build-time flags (#134). Without these two
+          # lines the hosted build never renders them, whatever the Variables
+          # say, and oauth-csrf.spec.ts has nothing to click.
+          NEXT_PUBLIC_AUTH_GITHUB_ENABLED: ${{ vars.NEXT_PUBLIC_AUTH_GITHUB_ENABLED }}
+          NEXT_PUBLIC_AUTH_GOOGLE_ENABLED: ${{ vars.NEXT_PUBLIC_AUTH_GOOGLE_ENABLED }}
           # The E2E suite serves this build from the ROOT (`serve out -l 3000`).
           # DISABLE_BASE_PATH forces a basePath-less build so /_next/*.js assets
           # resolve at /. If the build baked in the GitHub Pages basePath
