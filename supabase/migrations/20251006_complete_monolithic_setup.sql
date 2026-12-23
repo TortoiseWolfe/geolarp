@@ -413,6 +413,24 @@ CREATE INDEX IF NOT EXISTS idx_orders_intent_id ON orders(intent_id);
 
 COMMENT ON TABLE orders IS 'One order per purchase. status is advanced by the webhook and the admin panel only — never by the buyer (FR-011).';
 
+-- Account deletion (#221): payment records are kept and DETACHED. The default
+-- delete rule refused to remove any account that had ever paid. A detached row
+-- matches no auth.uid() policy, so only service_role and admins can read it.
+-- DROP + ADD so the rule changes on an already provisioned database too.
+ALTER TABLE subscriptions ALTER COLUMN template_user_id DROP NOT NULL;
+
+ALTER TABLE payment_intents DROP CONSTRAINT IF EXISTS payment_intents_template_user_id_fkey;
+ALTER TABLE payment_intents ADD CONSTRAINT payment_intents_template_user_id_fkey
+  FOREIGN KEY (template_user_id) REFERENCES auth.users(id) ON DELETE SET NULL;
+
+ALTER TABLE subscriptions DROP CONSTRAINT IF EXISTS subscriptions_template_user_id_fkey;
+ALTER TABLE subscriptions ADD CONSTRAINT subscriptions_template_user_id_fkey
+  FOREIGN KEY (template_user_id) REFERENCES auth.users(id) ON DELETE SET NULL;
+
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_buyer_user_id_fkey;
+ALTER TABLE orders ADD CONSTRAINT orders_buyer_user_id_fkey
+  FOREIGN KEY (buyer_user_id) REFERENCES auth.users(id) ON DELETE SET NULL;
+
 -- Catalog seed (T006). Ten SKUs, ids matching the storefront exactly so a card on
 -- /pricing and a row here are the same thing. Idempotent: ON CONFLICT re-asserts
 -- price and copy, so this file remains the source of truth for both.
