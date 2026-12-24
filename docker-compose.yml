@@ -45,6 +45,8 @@ services:
   # Next.js app
   # ──────────────────────────────────────────────────────────────────────
   geolarp:
+    # Sized on ScriptHammer, which this project copies; not yet measured here.
+    mem_limit: 8g
     build:
       context: .
       dockerfile: docker/Dockerfile
@@ -135,6 +137,8 @@ services:
   # out/ still lands on the bind mount, so `serve out` (Playwright, pa11y) and
   # check-chunks-parse.mjs keep working exactly as they do in CI.
   builder:
+    # Sized on ScriptHammer, which this project copies; not yet measured here.
+    mem_limit: 9g
     profiles: ['build']
     # PID1 init (#275 SIGNAL_HANDLING). Compose's `init: true` is the
     # `docker run --init` route the audit named as the alternative to adding
@@ -167,6 +171,8 @@ services:
   # ──────────────────────────────────────────────────────────────────────
 
   supabase-db:
+    # Ceiling, not yet measured.
+    mem_limit: 2g
     profiles: [supabase]
     image: supabase/postgres:15.8.1.060
     restart: unless-stopped
@@ -229,6 +235,8 @@ services:
       retries: 10
 
   supabase-kong:
+    # Ceiling, not yet measured.
+    mem_limit: 2g
     profiles: [supabase]
     image: kong:2.8.1
     restart: unless-stopped
@@ -257,6 +265,8 @@ services:
       '
 
   supabase-auth:
+    # Ceiling, not yet measured.
+    mem_limit: 512m
     profiles: [supabase]
     # MUST NOT FALL BEHIND PRODUCTION, and it had by nineteen minor versions (#136).
     #
@@ -354,6 +364,8 @@ services:
       retries: 10
 
   supabase-rest:
+    # Ceiling, not yet measured.
+    mem_limit: 512m
     profiles: [supabase]
     image: postgrest/postgrest:v12.2.12
     restart: unless-stopped
@@ -370,6 +382,8 @@ services:
       PGRST_APP_SETTINGS_JWT_EXP: 3600
 
   supabase-realtime:
+    # Ceiling, not yet measured.
+    mem_limit: 1g
     profiles: [supabase]
     image: supabase/realtime:v2.34.47
     restart: unless-stopped
@@ -437,6 +451,8 @@ services:
       retries: 10
 
   supabase-storage:
+    # Ceiling, not yet measured.
+    mem_limit: 1g
     profiles: [supabase]
     image: supabase/storage-api:v1.25.7
     restart: unless-stopped
@@ -487,6 +503,8 @@ services:
   # container alone is not enough.
   # ──────────────────────────────────────────────────────────────────────
   supabase-edge-runtime:
+    # Ceiling, not yet measured.
+    mem_limit: 1g
     profiles: [supabase]
     image: supabase/edge-runtime:v1.67.4
     restart: unless-stopped
@@ -524,6 +542,8 @@ services:
     command: ['start', '--main-service', '/home/deno/main']
 
   supabase-meta:
+    # Ceiling, not yet measured.
+    mem_limit: 512m
     profiles: [supabase]
     image: supabase/postgres-meta:v0.91.0
     restart: unless-stopped
@@ -539,6 +559,8 @@ services:
       PG_META_DB_PASSWORD: ${POSTGRES_PASSWORD:-your-super-secret-and-long-postgres-password}
 
   supabase-studio:
+    # Ceiling, not yet measured.
+    mem_limit: 1g
     profiles: [supabase]
     image: supabase/studio:2025.06.30-sha-6f5982d
     restart: unless-stopped
@@ -560,6 +582,8 @@ services:
       NEXT_ANALYTICS_BACKEND_PROVIDER: postgres
 
   supabase-mail:
+    # Ceiling, not yet measured.
+    mem_limit: 256m
     profiles: [supabase]
     image: axllent/mailpit:v1.22
     restart: unless-stopped
@@ -586,6 +610,8 @@ services:
   #     in-place.
   # ──────────────────────────────────────────────────────────────────────
   speckit:
+    # Ceiling, not yet measured.
+    mem_limit: 2g
     profiles: ['speckit']
     # Non-slim image ships git, which `uv tool install ... --from git+https://…`
     # requires when fetching specify-cli. Avoids an apt-get step that would
@@ -627,6 +653,8 @@ services:
   #   Run: docker compose --profile supabase --profile dotnet up
   # ──────────────────────────────────────────────────────────────────────
   dotnet-messaging:
+    # Ceiling, not yet measured.
+    mem_limit: 1g
     profiles: ['dotnet']
     # PID1 init (#275 SIGNAL_HANDLING). This is the service where it actually
     # matters: a long-running server (`restart: unless-stopped`) with no init
