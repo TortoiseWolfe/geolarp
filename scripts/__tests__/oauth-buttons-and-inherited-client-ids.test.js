@@ -102,16 +102,29 @@ describe('the OAuth buttons can render at all (#134)', () => {
   });
 });
 
-describe('the hosted E2E build can render the buttons too (#228)', () => {
-  const wf = read('.github/workflows/e2e.yml');
+describe('the hosted tests agree with the build about the buttons (#228)', () => {
+  const passes = (workflow, flag) =>
+    (
+      read(workflow).match(
+        new RegExp(
+          `^\\s*${flag}:\\s*\\$\\{\\{\\s*vars\\.${flag}\\s*\\}\\}`,
+          'gm'
+        )
+      ) || []
+    ).length;
 
   for (const { flag } of PROVIDERS) {
-    it(`e2e.yml passes ${flag} from vars into the build`, () => {
-      assert.match(
-        wf,
-        new RegExp(`^\\s*${flag}:\\s*\\$\\{\\{\\s*vars\\.${flag}\\s*\\}\\}`, 'm'),
-        `e2e.yml does not pass ${flag}, so the hosted oauth-csrf specs find no button`
+    it(`e2e.yml passes ${flag} into the build and into the test run`, () => {
+      assert.strictEqual(
+        passes('.github/workflows/e2e.yml', flag),
+        2,
+        `e2e.yml must pass ${flag} twice: without the build one the hosted page has ` +
+          'no button, without the test one the specs think it is switched off'
       );
+    });
+
+    it(`smoke.yml passes ${flag} to the live-site checks`, () => {
+      assert.strictEqual(passes('.github/workflows/smoke.yml', flag), 1);
     });
   }
 });

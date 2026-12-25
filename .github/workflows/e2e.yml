@@ -877,6 +877,10 @@ jobs:
           TEST_USER_SECONDARY_PASSWORD: ${{ secrets.TEST_USER_SECONDARY_PASSWORD }}
           TEST_USER_TERTIARY_EMAIL: ${{ vars.TEST_USER_TERTIARY_EMAIL }}
           TEST_USER_TERTIARY_PASSWORD: ${{ secrets.TEST_USER_TERTIARY_PASSWORD }}
+          # Which sign-in buttons the build above offers: oauth-csrf.spec.ts
+          # holds the page to the same answer.
+          NEXT_PUBLIC_AUTH_GITHUB_ENABLED: ${{ vars.NEXT_PUBLIC_AUTH_GITHUB_ENABLED }}
+          NEXT_PUBLIC_AUTH_GOOGLE_ENABLED: ${{ vars.NEXT_PUBLIC_AUTH_GOOGLE_ENABLED }}
           PROJECT: ${{ matrix.project }}
           SHARD: ${{ matrix.shard }}
           # Per-job worker override (only set for the *-msg-iso slice). Empty
