@@ -611,6 +611,46 @@ describe('GDPRService', () => {
   });
 
   describe('deleteUserAccount()', () => {
+    it('lets the sign-out remove the auth token, then blocks it again', async () => {
+      mockSupabase.auth.getUser.mockResolvedValue({
+        data: { user: { id: 'user-123' } },
+        error: null,
+      });
+      mockSupabase.auth.getSession.mockResolvedValue({
+        data: { session: { user: { id: 'user-123' } } },
+        error: null,
+      });
+      mockSupabase.functions.invoke.mockResolvedValue({
+        data: { success: true },
+        error: null,
+      });
+      const table = {
+        where: () => ({ equals: () => ({ delete: vi.fn() }) }),
+      };
+      Object.assign(messagingDb.messagingDb, {
+        messaging_private_keys: table,
+        messaging_queued_messages: table,
+        messaging_cached_messages: table,
+      });
+
+      let allowed = false;
+      vi.mocked(supabaseClient.setAllowAuthTokenRemoval).mockImplementation(
+        (value) => {
+          allowed = value;
+        }
+      );
+      let allowedAtSignOut: boolean | null = null;
+      mockSupabase.auth.signOut.mockImplementation(async () => {
+        allowedAtSignOut = allowed;
+        return { error: null };
+      });
+
+      await gdprService.deleteUserAccount();
+
+      expect(allowedAtSignOut).toBe(true);
+      expect(allowed).toBe(false);
+    });
+
     it('should delete all user data and sign out (T190)', async () => {
       // Mock authenticated user
       mockSupabase.auth.getSession.mockResolvedValue({

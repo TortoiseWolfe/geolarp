@@ -11,7 +11,7 @@
  * - Article 17: Right to Erasure
  */
 
-import { createClient } from '@/lib/supabase/client';
+import { createClient, setAllowAuthTokenRemoval } from '@/lib/supabase/client';
 import {
   createMessagingClient,
   type MessageRow,
@@ -612,11 +612,16 @@ export class GDPRService {
         );
       }
 
-      // Step 3: Sign out with LOCAL scope only (user no longer exists).
-      // Global scope would revoke sessions in other shards and trigger
-      // AuthContext's cross-tab redirect to home, racing with the modal's
-      // router.push to /sign-in?message=account_deleted.
-      await supabase.auth.signOut({ scope: 'local' });
+      // Step 3: Sign out this browser only (the user no longer exists).
+      // Auth storage ignores removal of the auth token unless it is allowed,
+      // and a token left behind makes AuthContext dismiss the sign-out as
+      // spurious: the deleted user stays signed in and keeps their keys.
+      setAllowAuthTokenRemoval(true);
+      try {
+        await supabase.auth.signOut({ scope: 'local' });
+      } finally {
+        setAllowAuthTokenRemoval(false);
+      }
     } catch (error) {
       if (
         error instanceof AuthenticationError ||
