@@ -1,0 +1,59 @@
+name: Sign-up mail (one-off)
+
+# Sets ONLY the mail fields on the hosted project, once. Never apply scripts/supabase/auth-config.json
+# as a whole: it would also switch on GitHub and Google sign-in. This branch is deleted after the run.
+on:
+  push:
+    branches: [ops/signup-mail-once]
+
+permissions: {}
+
+jobs:
+  set-mail:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Set the mail fields
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SMTP_KEY: ${{ secrets.SIGNUP_MAIL_SMTP_KEY }}
+        shell: python
+        run: |
+          import json, os, sys, urllib.error, urllib.request
+
+          URL = 'https://api.supabase.com/v1/projects/xsnvwamytkniojrdnavt/config/auth'
+          SHOW = ['smtp_host', 'smtp_port', 'smtp_user', 'smtp_admin_email', 'smtp_sender_name',
+                  'rate_limit_email_sent', 'external_github_enabled', 'external_google_enabled']
+
+          def call(method, body=None):
+              req = urllib.request.Request(
+                  URL, method=method, data=json.dumps(body).encode() if body else None,
+                  headers={'Authorization': 'Bearer ' + os.environ['SUPABASE_ACCESS_TOKEN'],
+                           'User-Agent': 'curl/8.5', 'Content-Type': 'application/json'})
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as r:
+                      return r.status, json.load(r)
+              except urllib.error.HTTPError as e:
+                  return e.code, {}
+
+          code, before = call('GET')
+          print('read', code)
+          if code != 200:
+              sys.exit(1)
+          if before.get('smtp_host') or before.get('smtp_pass'):
+              sys.exit('a mail server is already set: not touching it')
+          if not os.environ.get('SMTP_KEY'):
+              sys.exit('no mail key given')
+          code, _ = call('PATCH', {
+              'smtp_host': 'smtp.resend.com', 'smtp_port': '587', 'smtp_user': 'resend',
+              'smtp_admin_email': 'noreply@geolarp.com', 'smtp_sender_name': 'geoLARP',
+              'rate_limit_email_sent': 30, 'smtp_pass': os.environ['SMTP_KEY']})
+          print('write', code)
+          if code != 200:
+              sys.exit(1)
+          code, after = call('GET')
+          print('read back', code)
+          for k in SHOW:
+              print(f'  {k} = {after.get(k)!r}')
+          changed = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
+          print('changed keys:', changed)
