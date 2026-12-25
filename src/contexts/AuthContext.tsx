@@ -249,32 +249,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(session?.user ?? null);
       setIsLoading(false);
 
+      // Account deletion: the modal on /account signs out once the server has
+      // deleted the user, then routes to /sign-in?message=account_deleted
+      // itself. The home redirect below would override that. The sign-out
+      // still takes the local path, which clears the deleted person's keys.
+      const isAccountDeletion =
+        typeof sessionStorage !== 'undefined' &&
+        sessionStorage.getItem('account_deletion_in_progress') === 'true';
+
       // FR-009: real cross-tab sign-out — redirect to home.
       // Reaching this branch means: SIGNED_OUT fired AND it's not a local
       // sign-out AND the auth-token is gone/expired (we cleared it in
       // another tab, or the refresh token was revoked server-side).
-      if (_event === 'SIGNED_OUT' && !isLocalSignOut.current) {
+      if (
+        _event === 'SIGNED_OUT' &&
+        !isLocalSignOut.current &&
+        !isAccountDeletion
+      ) {
         // Never hijack the confirmation/OAuth landing page: during email
         // confirmation no auth-token exists yet, so a transient SIGNED_OUT
         // passes the validity guard above — and the callback page owns its
         // own error/redirect handling (issue #154).
         if (!window.location.pathname.includes('/auth/callback')) {
-          // Account deletion flow: the modal on /account calls signOut({ scope: 'local' })
-          // after the edge function deletes the user. This clears the token and would
-          // look like a cross-tab sign-out. The modal sets a sessionStorage flag to
-          // signal this case so we don't redirect to home — it handles navigation
-          // to /sign-in?message=account_deleted itself.
-          const isAccountDeletion =
-            typeof sessionStorage !== 'undefined' &&
-            sessionStorage.getItem('account_deletion_in_progress') === 'true';
-          if (!isAccountDeletion) {
-            logger.info('Cross-tab sign-out detected, redirecting to home');
-            window.location.href = getInternalUrl('/');
-          } else {
-            logger.info(
-              'Account deletion sign-out detected, skipping home redirect'
-            );
-          }
+          logger.info('Cross-tab sign-out detected, redirecting to home');
+          window.location.href = getInternalUrl('/');
         }
         return;
       }
