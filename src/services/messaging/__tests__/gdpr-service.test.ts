@@ -649,6 +649,19 @@ describe('GDPRService', () => {
 
       expect(allowedAtSignOut).toBe(true);
       expect(allowed).toBe(false);
+      expect(supabaseClient.removeStoredAuthTokens).not.toHaveBeenCalled();
+
+      // The account is gone but the sign-out call fails: clean up locally.
+      mockSupabase.auth.signOut.mockResolvedValue({
+        error: new Error('Failed to fetch'),
+      });
+      await gdprService.deleteUserAccount();
+
+      expect(supabaseClient.removeStoredAuthTokens).toHaveBeenCalledTimes(1);
+      expect(
+        keyManagementService.keyManagementService.clearKeys
+      ).toHaveBeenCalledTimes(1);
+      expect(allowed).toBe(false);
     });
 
     it('should delete all user data and sign out (T190)', async () => {

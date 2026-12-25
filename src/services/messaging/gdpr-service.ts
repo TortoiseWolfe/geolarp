@@ -11,7 +11,11 @@
  * - Article 17: Right to Erasure
  */
 
-import { createClient, setAllowAuthTokenRemoval } from '@/lib/supabase/client';
+import {
+  createClient,
+  removeStoredAuthTokens,
+  setAllowAuthTokenRemoval,
+} from '@/lib/supabase/client';
 import {
   createMessagingClient,
   type MessageRow,
@@ -618,7 +622,15 @@ export class GDPRService {
       // spurious: the deleted user stays signed in and keeps their keys.
       setAllowAuthTokenRemoval(true);
       try {
-        await supabase.auth.signOut({ scope: 'local' });
+        const { error: signOutError } = await supabase.auth.signOut({
+          scope: 'local',
+        });
+        // A failed sign-out call (a dropped connection) leaves the session in
+        // place and emits nothing, so clean up here. The account is already gone.
+        if (signOutError) {
+          removeStoredAuthTokens();
+          keyManagementService.clearKeys();
+        }
       } finally {
         setAllowAuthTokenRemoval(false);
       }
