@@ -2,7 +2,7 @@
  * The `@hosted` lane split (#725) is a CONTRACT SPREAD ACROSS THREE FILES, and nothing
  * else notices when one of them moves.
  *
- *   1. `tests/e2e/security/oauth-csrf.spec.ts` — six tests carry `{ tag: '@hosted' }`
+ *   1. `tests/e2e/security/oauth-csrf.spec.ts` — every test but one carries `{ tag: '@hosted' }`
  *      because they wait for a redirect to a real OAuth provider.
  *   2. `.github/workflows/e2e-local.yml` — passes `--grep-invert='@hosted'`, so the
  *      local-Supabase lane skips them instead of failing 18 times.
@@ -13,7 +13,7 @@
  *   - drop the flag from e2e-local.yml  -> the local lane goes red on 18 tests that
  *     cannot pass there, and the natural "fix" is to delete them
  *   - drop a tag from a test            -> that test starts failing locally, forever
- *   - tag the seventh test              -> the ONLY local check that the OAuth buttons
+ *   - tag the first test                 -> the ONLY local check that the OAuth buttons
  *     still render is silently gone, and nothing goes red to say so
  *   - add `--grep` to e2e.yml's shards  -> Playwright suppresses "No tests found" when
  *     `--shard` is passed, so 21+ of its 24 jobs become empty green ticks (#396 shape)
@@ -46,8 +46,9 @@ const HOSTED_WF = path.join(REPO_ROOT, '.github', 'workflows', 'e2e.yml');
 
 const TAG = '@hosted';
 
-/** The six that need a live provider. Pinned by title so adding or removing one is a
- *  deliberate act with a diff, not a silent drift. */
+/** Every test that runs only in the hosted lane: the six redirect tests, and the two
+ *  that stand in for them when a provider is switched off. Pinned by title so adding or
+ *  removing one is a deliberate act with a diff, not a silent drift. */
 const HOSTED_TITLES = [
   'OAuth redirect should include state parameter for CSRF protection',
   'OAuth state parameter should be unique per request',
@@ -55,6 +56,8 @@ const HOSTED_TITLES = [
   'OAuth flow should include required OAuth parameters',
   'different browser sessions should have isolated OAuth state',
   'OAuth redirect_uri should point to Supabase callback',
+  'GitHub sign-in is switched off for this build, so no button is offered',
+  'Google sign-in is switched off for this build, so no button is offered',
 ];
 
 /**
@@ -124,7 +127,7 @@ describe('the @hosted lane split (#725)', () => {
     );
   });
 
-  it('exactly the six provider-dependent tests carry the tag', () => {
+  it('exactly the provider-dependent tests carry the tag', () => {
     const tagged = tests.filter((t) => t.tag === TAG).map((t) => t.title);
     assert.deepStrictEqual(
       tagged.sort(),

@@ -61,6 +61,14 @@ export default function AccountDeletionModal({
     setIsDeleting(true);
     setError(null);
 
+    // Signal to AuthContext that account deletion is in progress.
+    // This prevents the onAuthStateChange handler from redirecting to home
+    // when the service calls signOut({ scope: 'local' }), which clears the
+    // token and would otherwise be treated as a cross-tab sign-out.
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem('account_deletion_in_progress', 'true');
+    }
+
     try {
       await gdprService.deleteUserAccount();
       onDeleteComplete?.();
@@ -73,6 +81,11 @@ export default function AccountDeletionModal({
       setError(errorMessage);
       onDeleteError?.(err instanceof Error ? err : new Error(errorMessage));
       setIsDeleting(false);
+    } finally {
+      // Clear the flag whether success or failure
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem('account_deletion_in_progress');
+      }
     }
   };
 
