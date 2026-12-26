@@ -458,8 +458,12 @@ BEGIN
       OR EXISTS
            (SELECT 1 FROM payment_intents i
              WHERE i.template_user_id = OLD.id
-               AND i.id::text IN (w.event_data->'metadata'->>'intent_id',
-                                  w.event_data->>'custom_id'))
+               AND i.id::text IN
+                     (w.event_data->'metadata'->>'intent_id',
+                      CASE WHEN NOT EXISTS
+                             (SELECT 1 FROM auth.users u
+                               WHERE u.id::text = w.event_data->>'custom_id')
+                           THEN w.event_data->>'custom_id' END))
       OR EXISTS
            (SELECT 1 FROM payment_results r
               JOIN payment_intents i ON i.id = r.intent_id
@@ -503,8 +507,9 @@ CREATE TRIGGER before_auth_user_delete_blank_payments
   FOR EACH ROW EXECUTE FUNCTION blank_payment_records_of_deleted_user();
 
 -- A provider keeps sending events after the account is gone (a cancelled
--- subscription ends later). Those are stored blank too. '[deleted]' is the mark
--- the trigger above leaves on the kept records.
+-- subscription ends later). Those are stored blank too. The mark of a deleted
+-- account is a kept record with NO owner: row-level security stops a user from
+-- writing one, while '[deleted]' alone could be typed by anyone.
 CREATE OR REPLACE FUNCTION blank_webhook_event_of_deleted_user()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -512,13 +517,23 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  account TEXT := NEW.event_data->'metadata'->>'template_user_id';
+  -- PayPal's custom_id is the account on a subscription, an intent otherwise.
+  account TEXT := COALESCE(
+    NEW.event_data->'metadata'->>'template_user_id',
+    CASE WHEN NEW.event_type LIKE 'BILLING.SUBSCRIPTION.%'
+         THEN NEW.event_data->>'custom_id' END);
+  -- An account's id is never read as an intent id, whatever an intent is named.
+  intent_ref TEXT := CASE WHEN NOT EXISTS
+                            (SELECT 1 FROM auth.users u
+                              WHERE u.id::text = NEW.event_data->>'custom_id')
+                          THEN NEW.event_data->>'custom_id' END;
 BEGIN
   IF (account IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id::text = account))
     OR EXISTS
          (SELECT 1 FROM subscriptions s
-           WHERE s.customer_email = '[deleted]'
+           WHERE s.template_user_id IS NULL
+             AND s.customer_email = '[deleted]'
              AND (s.id = NEW.related_subscription_id
                   OR s.provider_subscription_id IN
                        (NEW.event_data->>'id',
@@ -526,13 +541,15 @@ BEGIN
                         NEW.event_data->>'billing_agreement_id')))
     OR EXISTS
          (SELECT 1 FROM payment_intents i
-           WHERE i.customer_email = '[deleted]'
+           WHERE i.template_user_id IS NULL
+             AND i.customer_email = '[deleted]'
              AND i.id::text IN (NEW.event_data->'metadata'->>'intent_id',
-                                NEW.event_data->>'custom_id'))
+                                intent_ref))
     OR EXISTS
          (SELECT 1 FROM payment_results r
             JOIN payment_intents i ON i.id = r.intent_id
-           WHERE i.customer_email = '[deleted]'
+           WHERE i.template_user_id IS NULL
+             AND i.customer_email = '[deleted]'
              AND (r.id = NEW.related_payment_id
                   OR r.transaction_id IN (NEW.event_data->>'id',
                                           NEW.event_data->>'payment_intent')))

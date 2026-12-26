@@ -92,12 +92,17 @@ async function seedRecords(
   });
 
   // Linked to the subscription, linked to the payment, linked to neither but
-  // naming the email, and linked to neither but carrying only the account id.
+  // naming the email, and two linked to neither carrying only the account id.
   const events = [
     { related_subscription_id: fixture.subscriptionId },
     { related_payment_id: resultId },
     {},
     { event_data: { metadata: { template_user_id: userId } } },
+    {
+      provider: 'paypal',
+      event_type: 'BILLING.SUBSCRIPTION.ACTIVATED',
+      event_data: { custom_id: userId },
+    },
   ];
   const eventIds: string[] = [];
   for (const [index, event] of events.entries()) {
@@ -180,6 +185,7 @@ test.describe('Deleting a paying account', () => {
       let stayer: IsolatedSubscription | null = null;
       let leaverRecords: Records | null = null;
       let stayerRecords: Records | null = null;
+      const decoyIds: string[] = [];
       try {
         leaver = await seedIsolatedSubscription('active', {
           prefix: 'iso-leave',
@@ -192,6 +198,24 @@ test.describe('Deleting a paying account', () => {
         const token = leaver.session.access_token;
         leaverRecords = await seedRecords(admin, leaver);
         stayerRecords = await seedRecords(admin, stayer);
+
+        // Rows a hostile account could write for itself: an intent whose id
+        // is the other account's, and '[deleted]' typed by a live account.
+        const stayerId = stayer.user.id;
+        for (const [owner, id] of [
+          [leaverId, stayerId],
+          [stayerId, undefined],
+        ]) {
+          decoyIds.push(
+            await one(admin, 'payment_intents', {
+              ...(id ? { id } : {}),
+              template_user_id: owner,
+              amount: 100,
+              type: 'one_time',
+              customer_email: '[deleted]',
+            })
+          );
+        }
 
         const before = await readRecords(admin, leaver, leaverRecords);
         const control = await readRecords(admin, stayer, stayerRecords);
@@ -251,7 +275,13 @@ test.describe('Deleting a paying account', () => {
             amount_charged: 5000,
           },
         ]);
-        expect(after.events.map((e) => e.event_data)).toEqual([{}, {}, {}, {}]);
+        expect(after.events.map((e) => e.event_data)).toEqual([
+          {},
+          {},
+          {},
+          {},
+          {},
+        ]);
         expect(after.files).toEqual([]);
 
         expect(await readRecords(admin, stayer, stayerRecords)).toEqual(
@@ -262,38 +292,42 @@ test.describe('Deleting a paying account', () => {
         // account's is stored as sent.
         const subscriptionOf = (rows: Record<string, unknown>[]) =>
           rows[0].provider_subscription_id;
-        const late = [
-          {
-            id: subscriptionOf(before.subscriptions),
-            customer_email: leaver.user.email,
-          },
-          {
-            metadata: { template_user_id: leaverId },
-            customer_email: leaver.user.email,
-          },
-          {
-            id: subscriptionOf(control.subscriptions),
-            customer_email: stayer.user.email,
-          },
+        const cancelled = 'BILLING.SUBSCRIPTION.CANCELLED';
+        const paid = 'invoice.payment_failed';
+        const late: [boolean, string, Record<string, unknown>][] = [
+          [true, paid, { id: subscriptionOf(before.subscriptions) }],
+          [true, paid, { metadata: { template_user_id: leaverId } }],
+          [true, cancelled, { custom_id: leaverId }],
+          [false, paid, { id: subscriptionOf(control.subscriptions) }],
+          [false, cancelled, { custom_id: stayerId }],
+          [false, paid, { metadata: { intent_id: decoyIds[1] } }],
         ];
-        const lateIds: string[] = [];
-        for (const [index, event_data] of late.entries()) {
+        const stored: unknown[] = [];
+        for (const [index, [blank, event_type, data]] of late.entries()) {
           const id = await addEvent(admin, `${leaverId}_late_${index}`, {
-            event_data,
+            event_type,
+            event_data: { ...data, note: 'sent later' },
           });
-          lateIds.push(id);
-          (index < 2 ? leaverRecords : stayerRecords).eventIds.push(id);
+          (blank ? leaverRecords : stayerRecords).eventIds.push(id);
+          const { data: row, error } = await admin
+            .from('webhook_events')
+            .select('event_data')
+            .eq('id', id)
+            .single();
+          expect(error).toBeNull();
+          stored.push(row?.event_data);
         }
-        const { data: stored, error: storedError } = await admin
-          .from('webhook_events')
-          .select('id, event_data')
-          .in('id', lateIds);
-        expect(storedError).toBeNull();
-        const byId = new Map(stored?.map((e) => [e.id, e.event_data]));
-        expect(lateIds.map((id) => byId.get(id))).toEqual([{}, {}, late[2]]);
+        expect(stored).toEqual(
+          late.map(([blank, , data]) =>
+            blank ? {} : { ...data, note: 'sent later' }
+          )
+        );
       } finally {
         await cleanUp(admin, leaver, leaverRecords);
         await cleanUp(admin, stayer, stayerRecords);
+        if (decoyIds.length) {
+          await admin?.from('payment_intents').delete().in('id', decoyIds);
+        }
       }
     }
   );
