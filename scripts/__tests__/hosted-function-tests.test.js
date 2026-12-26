@@ -88,7 +88,7 @@ describe('hosted lane: tests that need an unpublished function', () => {
       [...new Set(tags)].sort(),
       FUNCTIONS.map(tagFor).sort()
     );
-    assert.strictEqual(tags.length, 3, 'a tagged test was added or removed');
+    assert.strictEqual(tags.length, 4, 'a tagged test was added or removed');
     for (const name of FUNCTIONS) {
       assert.ok(
         fs.existsSync(

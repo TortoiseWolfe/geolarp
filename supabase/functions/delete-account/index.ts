@@ -27,6 +27,7 @@
  * RESPONSE
  *   200 OK: { success: true }
  *   401 Unauthorized: { error: string } (missing / invalid JWT)
+ *   409 Conflict: { error: string } (a subscription is still running)
  *   500 Internal Server Error: { error: string }
  *
  * SECURITY MODEL
@@ -110,17 +111,29 @@ serve(async (req: Request) => {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 
-  // Read before deleting: intake files belong to an order, and an order that
-  // outlives the account must keep its files.
-  const { count: orderCount, error: orderError } = await admin
-    .from('orders')
+  // A subscription that will bill again blocks deletion: nothing here cancels it
+  // at the provider, and a deleted person cannot sign in to do it. 'canceling'
+  // is already cancelled and will not bill, so it does not block.
+  const { count: running, error: runningError } = await admin
+    .from('subscriptions')
     .select('id', { count: 'exact', head: true })
-    .eq('buyer_user_id', userId);
-  if (orderError) {
+    .eq('template_user_id', userId)
+    .in('status', ['active', 'past_due', 'grace_period']);
+  if (runningError) {
     return jsonResponse(
       req,
-      { error: `Failed to delete account: ${orderError.message}` },
+      { error: `Failed to delete account: ${runningError.message}` },
       500
+    );
+  }
+  if (running) {
+    return jsonResponse(
+      req,
+      {
+        error:
+          'You have a subscription that is still running. Cancel it first, then delete your account.',
+      },
+      409
     );
   }
 
@@ -147,8 +160,9 @@ serve(async (req: Request) => {
   }
 
   // Only after the account is confirmed gone, so a refused deletion keeps its files.
-  const buckets = orderCount ? ['avatars'] : ['avatars', 'intake-uploads'];
-  for (const bucket of buckets) {
+  // Intake files go even when an order is kept: they are the person's own details,
+  // blanked from the order by the database for the same reason (#221).
+  for (const bucket of ['avatars', 'intake-uploads']) {
     if (!(await removeUserFiles(admin, bucket, userId))) {
       // The account is already gone and the caller cannot retry, so say it here.
       console.error(

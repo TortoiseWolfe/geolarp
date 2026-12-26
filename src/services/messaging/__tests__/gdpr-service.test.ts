@@ -787,6 +787,37 @@ describe('GDPRService', () => {
       expect(mockSupabase.auth.signOut).not.toHaveBeenCalled();
     });
 
+    it('keeps the local keys and shows the reason when the server refuses (#221)', async () => {
+      mockSupabase.auth.getSession.mockResolvedValue({
+        data: { session: { user: { id: 'user-123' } } },
+        error: null,
+      });
+      const localDelete = vi.fn();
+      const table = {
+        where: () => ({ equals: () => ({ delete: localDelete }) }),
+      };
+      Object.assign(messagingDb.messagingDb, {
+        messaging_private_keys: table,
+        messaging_queued_messages: table,
+        messaging_cached_messages: table,
+      });
+      mockSupabase.functions.invoke.mockResolvedValue({
+        data: null,
+        error: Object.assign(new Error('non-2xx status code'), {
+          context: new Response(JSON.stringify({ error: 'Cancel it first' }), {
+            status: 409,
+          }),
+        }),
+      });
+
+      await expect(gdprService.deleteUserAccount()).rejects.toThrow(
+        /Cancel it first/
+      );
+
+      expect(localDelete).not.toHaveBeenCalled();
+      expect(mockSupabase.auth.signOut).not.toHaveBeenCalled();
+    });
+
     it('throws when the function invocation itself errors (#859)', async () => {
       mockSupabase.auth.getSession.mockResolvedValue({
         data: { session: { user: { id: 'user-123', email: 't@e.com' } } },

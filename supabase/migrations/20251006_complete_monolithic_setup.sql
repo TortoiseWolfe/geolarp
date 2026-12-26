@@ -431,6 +431,63 @@ ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_buyer_user_id_fkey;
 ALTER TABLE orders ADD CONSTRAINT orders_buyer_user_id_fkey
   FOREIGN KEY (buyer_user_id) REFERENCES auth.users(id) ON DELETE SET NULL;
 
+-- #221: the kept records lose their personal details. Amounts, dates, product
+-- and provider ids stay. BEFORE DELETE, so the ids above still point at the
+-- account, and in the same transaction, so a refused deletion blanks nothing.
+CREATE OR REPLACE FUNCTION blank_payment_records_of_deleted_user()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  -- Events the provider sent: those linked to this account's own payments, and
+  -- unlinked ones naming its CONFIRMED email. Nothing the account typed into a
+  -- row is matched on, so it cannot reach another person's event.
+  UPDATE webhook_events w
+     SET event_data = '{}'::jsonb, processing_error = NULL
+   WHERE w.related_subscription_id IN
+           (SELECT s.id FROM subscriptions s WHERE s.template_user_id = OLD.id)
+      OR w.related_payment_id IN
+           (SELECT r.id FROM payment_results r
+              JOIN payment_intents i ON i.id = r.intent_id
+             WHERE i.template_user_id = OLD.id)
+      OR (w.related_subscription_id IS NULL
+          AND w.related_payment_id IS NULL
+          AND OLD.email_confirmed_at IS NOT NULL
+          AND COALESCE(OLD.email, '') <> ''
+          AND strpos(lower(w.event_data::text),
+                     '"' || lower(OLD.email) || '"') > 0);
+
+  UPDATE payment_results r
+     SET error_message = NULL
+    FROM payment_intents i
+   WHERE i.id = r.intent_id AND i.template_user_id = OLD.id;
+
+  UPDATE payment_intents
+     SET customer_email = '[deleted]', metadata = '{}'::jsonb
+   WHERE template_user_id = OLD.id;
+
+  UPDATE subscriptions
+     SET customer_email = '[deleted]', cancellation_reason = NULL
+   WHERE template_user_id = OLD.id;
+
+  UPDATE orders
+     SET buyer_email = '[deleted]', intake_data = '{}'::jsonb,
+         fulfillment_notes = NULL
+   WHERE buyer_user_id = OLD.id;
+
+  RETURN OLD;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION blank_payment_records_of_deleted_user() FROM PUBLIC;
+
+DROP TRIGGER IF EXISTS before_auth_user_delete_blank_payments ON auth.users;
+CREATE TRIGGER before_auth_user_delete_blank_payments
+  BEFORE DELETE ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION blank_payment_records_of_deleted_user();
+
 -- Catalog seed (T006). Ten SKUs, ids matching the storefront exactly so a card on
 -- /pricing and a row here are the same thing. Idempotent: ON CONFLICT re-asserts
 -- price and copy, so this file remains the source of truth for both.

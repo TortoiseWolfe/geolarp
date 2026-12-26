@@ -30,6 +30,9 @@ import {
   EncryptionError,
   ConnectionError,
 } from '@/types/messaging';
+import { createLogger } from '@/lib/logger';
+
+const logger = createLogger('messaging:gdpr');
 
 /**
  * Data export format for GDPR Article 20 compliance
@@ -564,25 +567,7 @@ export class GDPRService {
     }
 
     try {
-      // Step 1: Delete encryption keys from IndexedDB
-      await messagingDb.messaging_private_keys
-        .where('userId')
-        .equals(user.id)
-        .delete();
-
-      // Delete queued messages
-      await messagingDb.messaging_queued_messages
-        .where('sender_id')
-        .equals(user.id)
-        .delete();
-
-      // Delete cached messages
-      await messagingDb.messaging_cached_messages
-        .where('sender_id')
-        .equals(user.id)
-        .delete();
-
-      // Step 2: Delete the ACCOUNT, server-side (#859).
+      // Step 1: Delete the ACCOUNT, server-side (#859).
       //
       // This used to be `.from('user_profiles').delete().eq('id', user.id)` from the
       // browser, with a comment claiming it triggered "auth.users deletion (ON DELETE
@@ -605,8 +590,13 @@ export class GDPRService {
       }>('delete-account', { method: 'POST' });
 
       if (deleteError) {
+        // A non-2xx reply carries the function's own sentence in its body, for
+        // example the refusal while a subscription is running.
+        const body = await (deleteError as { context?: Response }).context
+          ?.json?.()
+          .catch(() => null);
         throw new ConnectionError(
-          'Failed to delete account: ' + deleteError.message
+          'Failed to delete account: ' + (body?.error ?? deleteError.message)
         );
       }
 
@@ -617,6 +607,32 @@ export class GDPRService {
         throw new ConnectionError(
           'Failed to delete account: ' + (data?.error ?? 'unknown error')
         );
+      }
+
+      // Step 2: Only now that the account is confirmed gone, drop this browser's
+      // copies. A refused deletion keeps the keys that read the messages (#221).
+      try {
+        await messagingDb.messaging_private_keys
+          .where('userId')
+          .equals(user.id)
+          .delete();
+
+        // Delete queued messages
+        await messagingDb.messaging_queued_messages
+          .where('sender_id')
+          .equals(user.id)
+          .delete();
+
+        // Delete cached messages
+        await messagingDb.messaging_cached_messages
+          .where('sender_id')
+          .equals(user.id)
+          .delete();
+      } catch (localError) {
+        // The account is already gone; still sign out below.
+        logger.warn('Could not clear local message data', {
+          error: localError,
+        });
       }
 
       // Step 3: Sign out this browser only (the user no longer exists).
