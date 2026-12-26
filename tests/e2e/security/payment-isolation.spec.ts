@@ -3,19 +3,12 @@
 // Purpose: Test end-to-end payment data isolation between users
 
 import { test, expect, type Page } from '@playwright/test';
-import { dismissCookieBanner } from '../utils/test-user-factory';
-import { TEST_PASSWORD } from '../../helpers/test-password';
-
-// Test users
-const USER_A = {
-  email: process.env.TEST_USER_PRIMARY_EMAIL || 'test@example.com',
-  password: process.env.TEST_USER_PRIMARY_PASSWORD || TEST_PASSWORD,
-};
-
-const USER_B = {
-  email: process.env.TEST_USER_SECONDARY_EMAIL || 'test2@example.com',
-  password: process.env.TEST_USER_SECONDARY_PASSWORD || TEST_PASSWORD,
-};
+import {
+  dismissCookieBanner,
+  openAuthedPage,
+  seedKeylessUser,
+  deleteTestUser,
+} from '../utils/test-user-factory';
 
 /**
  * Handle GDPR consent on payment-demo page.
@@ -42,21 +35,33 @@ test.describe('Payment Isolation E2E - REQ-SEC-001', () => {
   // Increase timeout for multi-user tests (2 sign-ins + 2 page loads + consent)
   test.setTimeout(60000);
 
+  // User B of the running test, removed even when it fails.
+  let userBSeedId: string | null = null;
+  test.afterEach(async () => {
+    if (userBSeedId) await deleteTestUser(userBSeedId);
+    userBSeedId = null;
+  });
+
   test('User A and User B have isolated payment sessions', async ({
     browser,
   }) => {
-    // Both users come from pre-authenticated storage states seeded by
-    // auth.setup.ts. Prior live performSignIn across concurrent CI shards
-    // was exceeding Supabase's 5-attempt brute-force lockout.
+    // User A comes from the storage state auth.setup.ts saves. User B is a
+    // throwaway made here: the hosted lane has no second account, so reading
+    // a saved state for it failed with ENOENT (#222). Neither signs in through
+    // the form, which would trip Supabase's 5-attempt lockout across shards.
+    const userB = await seedKeylessUser();
+    expect(userB, 'could not seed user B').not.toBeNull();
+    userBSeedId = userB!.user.id;
+
     const contextA = await browser.newContext({
       storageState: './tests/e2e/fixtures/storage-state-auth.json',
     });
     const pageA = await contextA.newPage();
 
-    const contextB = await browser.newContext({
-      storageState: './tests/e2e/fixtures/storage-state-auth-b.json',
-    });
-    const pageB = await contextB.newPage();
+    const { page: pageB, context: contextB } = await openAuthedPage(
+      browser,
+      userB!.session
+    );
 
     // Step 1 & 2: User A (already authenticated) accesses payment demo.
     // Wait for AuthContext's getSession() to populate the user BEFORE
@@ -76,7 +81,7 @@ test.describe('Payment Isolation E2E - REQ-SEC-001', () => {
     const userAId = userAText?.match(/User ID:\s*([a-f0-9-]+)/i)?.[1];
     expect(userAId).toBeTruthy();
 
-    // Step 3 & 4: User B (already authenticated) accesses payment demo
+    // Step 3 & 4: User B (signed in above) accesses payment demo
     await pageB.goto('/payment-demo');
     await dismissCookieBanner(pageB);
     const userBInfo = pageB.locator(

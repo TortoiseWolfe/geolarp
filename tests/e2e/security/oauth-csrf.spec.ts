@@ -5,9 +5,18 @@
 // Supabase uses PKCE (Proof Key for Code Exchange) for OAuth CSRF protection.
 // These tests verify the OAuth flow includes proper security parameters.
 //
-// ── `@hosted`: SIX OF THESE SEVEN TESTS NEED A REAL SUPABASE PROJECT ──────────────
+// ── WHICH TESTS EXIST DEPENDS ON WHICH PROVIDERS ARE SWITCHED ON ──────────────────
 //
-// They call `clickOAuthAndCaptureRequest`, which waits for a redirect to github.com /
+// `NEXT_PUBLIC_AUTH_GITHUB_ENABLED` and `NEXT_PUBLIC_AUTH_GOOGLE_ENABLED` decide
+// whether the build offers each button (`src/config/auth-providers.ts`), and the
+// same two repo Variables reach this runner. Switched on, the redirect tests run.
+// Switched off, they are replaced by tests that say so and assert no button is
+// offered, so the report shows the decision instead of a gap. Setting the
+// Variable to `true` brings the redirect tests back with no edit here.
+//
+// ── `@hosted`: EVERY TEST BUT THE FIRST NEEDS A REAL SUPABASE PROJECT ─────────────
+//
+// The redirect tests call `clickOAuthAndCaptureRequest`, which waits for a redirect to github.com /
 // google.com / *.supabase.co. A LOCAL Supabase never redirects to a real provider, so
 // against a local stack they fail — by design, not by breakage. That was 18 of the 19
 // failures the local lane reported once it could finally report anything (#732).
@@ -16,15 +25,15 @@
 // `--grep-invert='@hosted'`. The hosted lane (`e2e.yml`) runs everything and is
 // therefore unfiltered — the tag is the contract, not the selector, on that side.
 //
-// IF YOU ARE RUNNING THIS LOCALLY and seeing six failures with timeouts waiting for a
-// provider redirect, that is why. Add `--grep-invert='@hosted'`, or point BASE_URL at a
-// deployment backed by the hosted project.
+// IF YOU ARE RUNNING THIS LOCALLY with a provider switched on and seeing timeouts
+// waiting for a provider redirect, that is why. Add `--grep-invert='@hosted'`, or point
+// BASE_URL at a deployment backed by the hosted project.
 //
-// The seventh test — "OAuth buttons should be visible and enabled" — is deliberately
-// UNTAGGED. It never touches the network, and it is the only thing here that would catch
-// the buttons disappearing, so it must keep running on every PR.
+// The first test is deliberately UNTAGGED. It never touches the network, and it is the
+// only thing here that would catch the buttons disappearing (or appearing when switched
+// off), so it must keep running on every PR.
 //
-// Coverage that moves with them: `assertValidOAuthClientId` (used by two of the six) is
+// Coverage that moves with them: `assertValidOAuthClientId` (used by two of them) is
 // the #287 detector — prod once shipped `client_id=placeholder_google_client_id` while
 // every presence-only assertion passed. That is now ALSO covered on the local lane by
 // `tests/unit/auth-config-validity.test.ts` + `.github/workflows/auth-config-drift.yml`,
@@ -34,6 +43,20 @@
 import { test, expect, Page } from '@playwright/test';
 import { dismissCookieBanner } from '../utils/test-user-factory';
 import { assertValidOAuthClientId } from '../utils/oauth-validity';
+import { enabledOAuthProviders } from '../../../src/config/auth-providers';
+
+/** What this run was told the build offers. The first test holds the page to it. */
+const OFFERED = enabledOAuthProviders();
+
+/** A switched-off provider must not be offered on either form. */
+async function expectNoButton(page: Page, name: RegExp): Promise<void> {
+  for (const path of ['/sign-in', '/sign-up']) {
+    await page.goto(path);
+    // The email field proves the form rendered; a blank page has no buttons too.
+    await expect(page.getByLabel(/email/i).first()).toBeVisible();
+    await expect(page.getByRole('button', { name })).toHaveCount(0);
+  }
+}
 
 /**
  * Clicks OAuth button and captures the OAuth authorize request URL.
@@ -82,245 +105,253 @@ async function clickOAuthAndCaptureRequest(
 
 test.describe('OAuth CSRF Protection - REQ-SEC-002', () => {
   /*
-    THE ONLY TEST IN THIS FILE THAT IS NOT `@hosted` — and it did not test CSRF.
+    THE ONLY TEST IN THIS FILE THAT IS NOT `@hosted`.
 
-    It asserted the GitHub and Google buttons were visible, which passed for
-    months while the live project had `external_github_enabled: false` and
-    `external_google_enabled: false`: an assertion about markup that said
-    nothing about whether pressing one could succeed (#9).
-
-    Buttons now render only for providers this build configured, which locally
-    is none. What this test can still usefully own for the suite below it is the
-    PRECONDITION those `@hosted` tests depend on: whatever OAuth control the page
-    does offer must be clickable, because a disabled button would make every
-    redirect assertion below vacuous rather than failing.
+    It once asserted the GitHub and Google buttons were visible, which passed for
+    months while the live project had both providers disabled (#9). Buttons now
+    render only for providers this build was configured with, so what it owns is
+    that the page offers exactly those, each one clickable: a missing or disabled
+    button would make the redirect tests below vacuous rather than failing.
   */
   test('any OAuth button the page offers is one the CSRF tests can click', async ({
     page,
   }) => {
     await page.goto('/sign-in');
     await dismissCookieBanner(page);
+    await expect(page.getByLabel(/email/i).first()).toBeVisible();
 
-    const buttons = page
-      .locator('button')
-      .filter({ hasText: /continue with/i });
-    const count = await buttons.count();
-
-    if (count === 0) {
-      // No provider configured for this build. The six `@hosted` tests below
-      // need a real provider anyway, so there is nothing here to protect — but
-      // say so rather than passing silently on an empty page.
-      const divider = page
-        .locator('.divider')
-        .filter({ hasText: /^\s*or\s*$/i });
-      expect(
-        await divider.count(),
-        'an "or" divider is rendered with no OAuth buttons beneath it'
-      ).toBe(0);
-      return;
+    for (const provider of ['github', 'google'] as const) {
+      const button = page.getByRole('button', {
+        name: new RegExp(`continue with ${provider}`, 'i'),
+      });
+      if (OFFERED.includes(provider)) {
+        await expect(button).toBeVisible();
+        await expect(button).toBeEnabled();
+      } else {
+        await expect(button).toHaveCount(0);
+      }
     }
 
-    for (let i = 0; i < count; i += 1) {
-      const button = buttons.nth(i);
-      await expect(button).toBeVisible();
-      await expect(button).toBeEnabled();
-      expect(await button.innerText()).toMatch(/github|google/i);
-    }
+    // No "or" divider above nothing.
+    await expect(
+      page.locator('.divider').filter({ hasText: /^\s*or\s*$/i })
+    ).toHaveCount(OFFERED.length > 0 ? 1 : 0);
   });
 
-  test(
-    'OAuth redirect should include state parameter for CSRF protection',
-    { tag: '@hosted' },
-    async ({ page }) => {
-      await page.goto('/sign-in');
-      await dismissCookieBanner(page);
+  if (OFFERED.includes('github')) {
+    test(
+      'OAuth redirect should include state parameter for CSRF protection',
+      { tag: '@hosted' },
+      async ({ page }) => {
+        await page.goto('/sign-in');
+        await dismissCookieBanner(page);
 
-      // Capture OAuth request URL
-      const { oauthUrl, finalUrl } = await clickOAuthAndCaptureRequest(
-        page,
-        /Continue with GitHub/i
-      );
+        // Capture OAuth request URL
+        const { oauthUrl, finalUrl } = await clickOAuthAndCaptureRequest(
+          page,
+          /Continue with GitHub/i
+        );
 
-      // Verify we captured the OAuth URL and reached GitHub
-      expect(oauthUrl).toBeTruthy();
-      expect(finalUrl).toMatch(/github\.com/);
+        // Verify we captured the OAuth URL and reached GitHub
+        expect(oauthUrl).toBeTruthy();
+        expect(finalUrl).toMatch(/github\.com/);
 
-      // Parse URL and check for state parameter
-      const url = new URL(oauthUrl);
-      const stateParam = url.searchParams.get('state');
+        // Parse URL and check for state parameter
+        const url = new URL(oauthUrl);
+        const stateParam = url.searchParams.get('state');
 
-      // State parameter must exist for CSRF protection
-      expect(stateParam).toBeTruthy();
-      expect(stateParam!.length).toBeGreaterThan(10);
-    }
-  );
+        // State parameter must exist for CSRF protection
+        expect(stateParam).toBeTruthy();
+        expect(stateParam!.length).toBeGreaterThan(10);
+      }
+    );
 
-  test(
-    'OAuth state parameter should be unique per request',
-    { tag: '@hosted' },
-    async ({ browser }) => {
-      // Create two separate browser contexts
-      const context1 = await browser.newContext({
-        storageState: { cookies: [], origins: [] },
-      });
-      const context2 = await browser.newContext({
-        storageState: { cookies: [], origins: [] },
-      });
+    test(
+      'OAuth state parameter should be unique per request',
+      { tag: '@hosted' },
+      async ({ browser }) => {
+        // Create two separate browser contexts
+        const context1 = await browser.newContext({
+          storageState: { cookies: [], origins: [] },
+        });
+        const context2 = await browser.newContext({
+          storageState: { cookies: [], origins: [] },
+        });
 
-      const page1 = await context1.newPage();
-      const page2 = await context2.newPage();
+        const page1 = await context1.newPage();
+        const page2 = await context2.newPage();
 
-      // Navigate both to sign-in
-      await page1.goto('/sign-in');
-      await dismissCookieBanner(page1);
+        // Navigate both to sign-in
+        await page1.goto('/sign-in');
+        await dismissCookieBanner(page1);
 
-      await page2.goto('/sign-in');
-      await dismissCookieBanner(page2);
+        await page2.goto('/sign-in');
+        await dismissCookieBanner(page2);
 
-      // Get OAuth URLs from both contexts sequentially
-      const result1 = await clickOAuthAndCaptureRequest(
-        page1,
-        /Continue with GitHub/i
-      );
-      const result2 = await clickOAuthAndCaptureRequest(
-        page2,
-        /Continue with GitHub/i
-      );
+        // Get OAuth URLs from both contexts sequentially
+        const result1 = await clickOAuthAndCaptureRequest(
+          page1,
+          /Continue with GitHub/i
+        );
+        const result2 = await clickOAuthAndCaptureRequest(
+          page2,
+          /Continue with GitHub/i
+        );
 
-      // Parse state parameters from OAuth URLs
-      const state1 = new URL(result1.oauthUrl).searchParams.get('state');
-      const state2 = new URL(result2.oauthUrl).searchParams.get('state');
+        // Parse state parameters from OAuth URLs
+        const state1 = new URL(result1.oauthUrl).searchParams.get('state');
+        const state2 = new URL(result2.oauthUrl).searchParams.get('state');
 
-      // State tokens should exist
-      expect(state1).toBeTruthy();
-      expect(state2).toBeTruthy();
+        // State tokens should exist
+        expect(state1).toBeTruthy();
+        expect(state2).toBeTruthy();
 
-      // State tokens should be different (unique per session)
-      expect(state1).not.toEqual(state2);
+        // State tokens should be different (unique per session)
+        expect(state1).not.toEqual(state2);
 
-      await context1.close();
-      await context2.close();
-    }
-  );
+        await context1.close();
+        await context2.close();
+      }
+    );
 
-  test(
-    'OAuth redirect should go to correct provider',
-    { tag: '@hosted' },
-    async ({ page }) => {
-      await page.goto('/sign-in');
-      await dismissCookieBanner(page);
+    test(
+      'OAuth flow should include required OAuth parameters',
+      { tag: '@hosted' },
+      async ({ page }) => {
+        await page.goto('/sign-in');
+        await dismissCookieBanner(page);
 
-      // Test GitHub OAuth redirect
-      const { oauthUrl: githubOAuthUrl, finalUrl: githubFinalUrl } =
-        await clickOAuthAndCaptureRequest(page, /Continue with GitHub/i);
-      expect(githubOAuthUrl).toMatch(/github\.com/);
-      expect(githubFinalUrl).toMatch(/github\.com/);
+        // Get the OAuth URL
+        const { oauthUrl } = await clickOAuthAndCaptureRequest(
+          page,
+          /Continue with GitHub/i
+        );
+        const url = new URL(oauthUrl);
 
-      // Navigate back for Google test
-      await page.goto('/sign-in');
-      await dismissCookieBanner(page);
+        // Verify required OAuth parameters. client_id is checked for VALIDITY, not
+        // just presence — a placeholder is non-empty and would slip past #287.
+        assertValidOAuthClientId(oauthUrl);
+        expect(url.searchParams.get('response_type')).toBeTruthy();
+        expect(url.searchParams.get('state')).toBeTruthy();
+        expect(url.searchParams.get('redirect_uri')).toBeTruthy();
+        expect(url.searchParams.get('scope')).toBeTruthy();
+      }
+    );
 
-      // Test Google OAuth redirect
-      const { finalUrl: googleFinalUrl } = await clickOAuthAndCaptureRequest(
-        page,
-        /Continue with Google/i
-      );
-      // Google OAuth may go through accounts.google.com or supabase.co
-      expect(googleFinalUrl).toMatch(/google\.com|supabase\.co/);
-    }
-  );
+    test(
+      'different browser sessions should have isolated OAuth state',
+      { tag: '@hosted' },
+      async ({ browser }) => {
+        // Simulate attacker and victim in separate browser contexts
+        const attackerContext = await browser.newContext({
+          storageState: { cookies: [], origins: [] },
+        });
+        const victimContext = await browser.newContext({
+          storageState: { cookies: [], origins: [] },
+        });
 
-  test(
-    'OAuth flow should include required OAuth parameters',
-    { tag: '@hosted' },
-    async ({ page }) => {
-      await page.goto('/sign-in');
-      await dismissCookieBanner(page);
+        const attackerPage = await attackerContext.newPage();
+        const victimPage = await victimContext.newPage();
 
-      // Get the OAuth URL
-      const { oauthUrl } = await clickOAuthAndCaptureRequest(
-        page,
-        /Continue with GitHub/i
-      );
-      const url = new URL(oauthUrl);
+        // Attacker initiates OAuth
+        await attackerPage.goto('/sign-in');
+        await dismissCookieBanner(attackerPage);
+        const { oauthUrl: attackerOAuthUrl } =
+          await clickOAuthAndCaptureRequest(
+            attackerPage,
+            /Continue with GitHub/i
+          );
+        const attackerState = new URL(attackerOAuthUrl).searchParams.get(
+          'state'
+        );
 
-      // Verify required OAuth parameters. client_id is checked for VALIDITY, not
-      // just presence — a placeholder is non-empty and would slip past #287.
-      assertValidOAuthClientId(oauthUrl);
-      expect(url.searchParams.get('response_type')).toBeTruthy();
-      expect(url.searchParams.get('state')).toBeTruthy();
-      expect(url.searchParams.get('redirect_uri')).toBeTruthy();
-      expect(url.searchParams.get('scope')).toBeTruthy();
-    }
-  );
+        // Victim initiates their own OAuth
+        await victimPage.goto('/sign-in');
+        await dismissCookieBanner(victimPage);
+        const { oauthUrl: victimOAuthUrl } = await clickOAuthAndCaptureRequest(
+          victimPage,
+          /Continue with GitHub/i
+        );
+        const victimState = new URL(victimOAuthUrl).searchParams.get('state');
 
-  test(
-    'different browser sessions should have isolated OAuth state',
-    { tag: '@hosted' },
-    async ({ browser }) => {
-      // Simulate attacker and victim in separate browser contexts
-      const attackerContext = await browser.newContext({
-        storageState: { cookies: [], origins: [] },
-      });
-      const victimContext = await browser.newContext({
-        storageState: { cookies: [], origins: [] },
-      });
+        // States must be different - attacker cannot predict victim's state
+        expect(attackerState).toBeTruthy();
+        expect(victimState).toBeTruthy();
+        expect(attackerState).not.toEqual(victimState);
 
-      const attackerPage = await attackerContext.newPage();
-      const victimPage = await victimContext.newPage();
+        await attackerContext.close();
+        await victimContext.close();
+      }
+    );
 
-      // Attacker initiates OAuth
-      await attackerPage.goto('/sign-in');
-      await dismissCookieBanner(attackerPage);
-      const { oauthUrl: attackerOAuthUrl } = await clickOAuthAndCaptureRequest(
-        attackerPage,
-        /Continue with GitHub/i
-      );
-      const attackerState = new URL(attackerOAuthUrl).searchParams.get('state');
+    test(
+      'OAuth redirect_uri should point to Supabase callback',
+      { tag: '@hosted' },
+      async ({ page }) => {
+        await page.goto('/sign-in');
+        await dismissCookieBanner(page);
 
-      // Victim initiates their own OAuth
-      await victimPage.goto('/sign-in');
-      await dismissCookieBanner(victimPage);
-      const { oauthUrl: victimOAuthUrl } = await clickOAuthAndCaptureRequest(
-        victimPage,
-        /Continue with GitHub/i
-      );
-      const victimState = new URL(victimOAuthUrl).searchParams.get('state');
+        const { oauthUrl } = await clickOAuthAndCaptureRequest(
+          page,
+          /Continue with GitHub/i
+        );
+        const url = new URL(oauthUrl);
 
-      // States must be different - attacker cannot predict victim's state
-      expect(attackerState).toBeTruthy();
-      expect(victimState).toBeTruthy();
-      expect(attackerState).not.toEqual(victimState);
+        // Should have redirect_uri pointing back to Supabase
+        const redirectUri = url.searchParams.get('redirect_uri');
+        expect(redirectUri).toBeTruthy();
+        expect(redirectUri).toMatch(/supabase\.co/);
 
-      await attackerContext.close();
-      await victimContext.close();
-    }
-  );
+        // Should use authorization code flow
+        const responseType = url.searchParams.get('response_type');
+        expect(responseType).toEqual('code');
 
-  test(
-    'OAuth redirect_uri should point to Supabase callback',
-    { tag: '@hosted' },
-    async ({ page }) => {
-      await page.goto('/sign-in');
-      await dismissCookieBanner(page);
+        // Should have a real, valid-shaped client_id — not a placeholder (#287/#288).
+        assertValidOAuthClientId(oauthUrl);
+      }
+    );
+  } else {
+    test(
+      'GitHub sign-in is switched off for this build, so no button is offered',
+      { tag: '@hosted' },
+      async ({ page }) => {
+        await expectNoButton(page, /continue with github/i);
+      }
+    );
+  }
 
-      const { oauthUrl } = await clickOAuthAndCaptureRequest(
-        page,
-        /Continue with GitHub/i
-      );
-      const url = new URL(oauthUrl);
+  if (!OFFERED.includes('google')) {
+    test(
+      'Google sign-in is switched off for this build, so no button is offered',
+      { tag: '@hosted' },
+      async ({ page }) => {
+        await expectNoButton(page, /continue with google/i);
+      }
+    );
+  }
 
-      // Should have redirect_uri pointing back to Supabase
-      const redirectUri = url.searchParams.get('redirect_uri');
-      expect(redirectUri).toBeTruthy();
-      expect(redirectUri).toMatch(/supabase\.co/);
+  if (OFFERED.length > 0) {
+    test(
+      'OAuth redirect should go to correct provider',
+      { tag: '@hosted' },
+      async ({ page }) => {
+        for (const provider of OFFERED) {
+          await page.goto('/sign-in');
+          await dismissCookieBanner(page);
 
-      // Should use authorization code flow
-      const responseType = url.searchParams.get('response_type');
-      expect(responseType).toEqual('code');
-
-      // Should have a real, valid-shaped client_id — not a placeholder (#287/#288).
-      assertValidOAuthClientId(oauthUrl);
-    }
-  );
+          const { oauthUrl, finalUrl } = await clickOAuthAndCaptureRequest(
+            page,
+            new RegExp(`Continue with ${provider}`, 'i')
+          );
+          if (provider === 'github') {
+            expect(oauthUrl).toMatch(/github\.com/);
+            expect(finalUrl).toMatch(/github\.com/);
+          } else {
+            // Google OAuth may go through accounts.google.com or supabase.co
+            expect(finalUrl).toMatch(/google\.com|supabase\.co/);
+          }
+        }
+      }
+    );
+  }
 });

@@ -23,6 +23,7 @@ import {
   injectSessionIntoPage,
   type IsolatedAdmin,
 } from '../utils/test-user-factory';
+import { clearSearchAndExpectFullList } from '../utils/admin-user-list';
 
 /**
  * Next.js basePath, DERIVED — never hardcoded.
@@ -439,18 +440,16 @@ test.describe('Admin Dashboard E2E', () => {
       await expect(search).toBeVisible({ timeout: 15000 });
 
       const countLine = page.locator('[data-testid="user-count"]');
-      const baseline = await countLine.textContent();
 
-      // A term nothing can match must narrow the result, whatever the data volume.
+      // A term nothing can match must empty the result, whatever the data volume.
       await search.fill('zzz-no-user-can-match-this-zzz');
-      await expect(countLine).not.toHaveText(baseline ?? '', {
+      await expect(countLine).toHaveText('Showing 0–0 of 0', {
         timeout: 10000,
       });
 
-      // And clearing it must put back what was there — proving the filter is applied
+      // And clearing it must bring the whole list back — proving the filter is applied
       // and lifted, rather than the view having simply broken.
-      await search.fill('');
-      await expect(countLine).toHaveText(baseline ?? '', { timeout: 10000 });
+      await clearSearchAndExpectFullList(page);
       await expect(page.locator('[data-testid="user-table"]')).toBeVisible();
     });
 
