@@ -442,8 +442,9 @@ SET search_path = public
 AS $$
 BEGIN
   -- Events the provider sent: those linked to this account's own payments, and
-  -- unlinked ones naming its CONFIRMED email. Nothing the account typed into a
-  -- row is matched on, so it cannot reach another person's event.
+  -- unlinked ones carrying ids our server gave the provider, or naming its
+  -- CONFIRMED email. Nothing the account can point at another person's payment
+  -- is matched on.
   UPDATE webhook_events w
      SET event_data = '{}'::jsonb, processing_error = NULL
    WHERE w.related_subscription_id IN
@@ -452,6 +453,19 @@ BEGIN
            (SELECT r.id FROM payment_results r
               JOIN payment_intents i ON i.id = r.intent_id
              WHERE i.template_user_id = OLD.id)
+      OR w.event_data->'metadata'->>'template_user_id' = OLD.id::text
+      OR w.event_data->>'custom_id' = OLD.id::text
+      OR EXISTS
+           (SELECT 1 FROM payment_intents i
+             WHERE i.template_user_id = OLD.id
+               AND i.id::text IN (w.event_data->'metadata'->>'intent_id',
+                                  w.event_data->>'custom_id'))
+      OR EXISTS
+           (SELECT 1 FROM payment_results r
+              JOIN payment_intents i ON i.id = r.intent_id
+             WHERE i.template_user_id = OLD.id
+               AND r.transaction_id IN (w.event_data->>'id',
+                                        w.event_data->>'payment_intent'))
       OR (w.related_subscription_id IS NULL
           AND w.related_payment_id IS NULL
           AND OLD.email_confirmed_at IS NOT NULL
@@ -487,6 +501,55 @@ DROP TRIGGER IF EXISTS before_auth_user_delete_blank_payments ON auth.users;
 CREATE TRIGGER before_auth_user_delete_blank_payments
   BEFORE DELETE ON auth.users
   FOR EACH ROW EXECUTE FUNCTION blank_payment_records_of_deleted_user();
+
+-- A provider keeps sending events after the account is gone (a cancelled
+-- subscription ends later). Those are stored blank too. '[deleted]' is the mark
+-- the trigger above leaves on the kept records.
+CREATE OR REPLACE FUNCTION blank_webhook_event_of_deleted_user()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  account TEXT := NEW.event_data->'metadata'->>'template_user_id';
+BEGIN
+  IF (account IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id::text = account))
+    OR EXISTS
+         (SELECT 1 FROM subscriptions s
+           WHERE s.customer_email = '[deleted]'
+             AND (s.id = NEW.related_subscription_id
+                  OR s.provider_subscription_id IN
+                       (NEW.event_data->>'id',
+                        NEW.event_data->>'subscription',
+                        NEW.event_data->>'billing_agreement_id')))
+    OR EXISTS
+         (SELECT 1 FROM payment_intents i
+           WHERE i.customer_email = '[deleted]'
+             AND i.id::text IN (NEW.event_data->'metadata'->>'intent_id',
+                                NEW.event_data->>'custom_id'))
+    OR EXISTS
+         (SELECT 1 FROM payment_results r
+            JOIN payment_intents i ON i.id = r.intent_id
+           WHERE i.customer_email = '[deleted]'
+             AND (r.id = NEW.related_payment_id
+                  OR r.transaction_id IN (NEW.event_data->>'id',
+                                          NEW.event_data->>'payment_intent')))
+  THEN
+    NEW.event_data := '{}'::jsonb;
+    NEW.processing_error := NULL;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION blank_webhook_event_of_deleted_user() FROM PUBLIC;
+
+DROP TRIGGER IF EXISTS before_webhook_event_write_blank_deleted ON webhook_events;
+CREATE TRIGGER before_webhook_event_write_blank_deleted
+  BEFORE INSERT OR UPDATE ON webhook_events
+  FOR EACH ROW EXECUTE FUNCTION blank_webhook_event_of_deleted_user();
 
 -- Catalog seed (T006). Ten SKUs, ids matching the storefront exactly so a card on
 -- /pricing and a row here are the same thing. Idempotent: ON CONFLICT re-asserts

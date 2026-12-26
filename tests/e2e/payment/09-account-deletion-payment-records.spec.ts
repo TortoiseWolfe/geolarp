@@ -39,6 +39,20 @@ async function one(
   return data.id as string;
 }
 
+function addEvent(
+  admin: SupabaseClient,
+  name: string,
+  event: Record<string, unknown>
+): Promise<string> {
+  return one(admin, 'webhook_events', {
+    provider: 'stripe',
+    provider_event_id: `evt_${name}`,
+    event_type: 'invoice.payment_failed',
+    signature: 'test',
+    ...event,
+  });
+}
+
 /** One row in every payment table, plus an intake file, for one account. */
 async function seedRecords(
   admin: SupabaseClient,
@@ -77,22 +91,20 @@ async function seedRecords(
     fulfillment_notes: 'Call Pat',
   });
 
-  // Linked to the subscription, linked to the payment, and linked to neither.
-  const links = [
+  // Linked to the subscription, linked to the payment, linked to neither but
+  // naming the email, and linked to neither but carrying only the account id.
+  const events = [
     { related_subscription_id: fixture.subscriptionId },
     { related_payment_id: resultId },
     {},
+    { event_data: { metadata: { template_user_id: userId } } },
   ];
   const eventIds: string[] = [];
-  for (const [index, link] of links.entries()) {
+  for (const [index, event] of events.entries()) {
     eventIds.push(
-      await one(admin, 'webhook_events', {
-        provider: 'stripe',
-        provider_event_id: `evt_${userId}_${index}`,
-        event_type: 'invoice.payment_failed',
+      await addEvent(admin, `${userId}_${index}`, {
         event_data: { customer_email: email },
-        signature: 'test',
-        ...link,
+        ...event,
       })
     );
   }
@@ -239,12 +251,46 @@ test.describe('Deleting a paying account', () => {
             amount_charged: 5000,
           },
         ]);
-        expect(after.events.map((e) => e.event_data)).toEqual([{}, {}, {}]);
+        expect(after.events.map((e) => e.event_data)).toEqual([{}, {}, {}, {}]);
         expect(after.files).toEqual([]);
 
         expect(await readRecords(admin, stayer, stayerRecords)).toEqual(
           control
         );
+
+        // What the provider sends afterwards is stored blank; the other
+        // account's is stored as sent.
+        const subscriptionOf = (rows: Record<string, unknown>[]) =>
+          rows[0].provider_subscription_id;
+        const late = [
+          {
+            id: subscriptionOf(before.subscriptions),
+            customer_email: leaver.user.email,
+          },
+          {
+            metadata: { template_user_id: leaverId },
+            customer_email: leaver.user.email,
+          },
+          {
+            id: subscriptionOf(control.subscriptions),
+            customer_email: stayer.user.email,
+          },
+        ];
+        const lateIds: string[] = [];
+        for (const [index, event_data] of late.entries()) {
+          const id = await addEvent(admin, `${leaverId}_late_${index}`, {
+            event_data,
+          });
+          lateIds.push(id);
+          (index < 2 ? leaverRecords : stayerRecords).eventIds.push(id);
+        }
+        const { data: stored, error: storedError } = await admin
+          .from('webhook_events')
+          .select('id, event_data')
+          .in('id', lateIds);
+        expect(storedError).toBeNull();
+        const byId = new Map(stored?.map((e) => [e.id, e.event_data]));
+        expect(lateIds.map((id) => byId.get(id))).toEqual([{}, {}, late[2]]);
       } finally {
         await cleanUp(admin, leaver, leaverRecords);
         await cleanUp(admin, stayer, stayerRecords);
