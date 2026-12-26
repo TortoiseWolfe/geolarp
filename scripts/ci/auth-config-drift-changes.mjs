@@ -29,9 +29,12 @@ import { execFileSync } from 'node:child_process';
  * change the verdict. `.env.example` is included because #734 documents fork overrides
  * for these values there, and a fork editing them is precisely who needs the check.
  * E2E auth setup changes (e.g., sign-out scope) can affect hosted session behavior
- * and must trigger the drift check (#219).
+ * and must trigger the drift check (#219). Schema and function changes under
+ * `supabase/` are published to the live project by hand, so the live project is
+ * compared before such a change merges, not only on the daily cron (#221).
  */
 export const DRIFT_PATHS = [
+  'supabase/',
   'scripts/supabase/',
   'scripts/ci/auth-config-drift-changes.mjs',
   'tests/unit/auth-config-validity.test.ts',
