@@ -3129,37 +3129,38 @@ CREATE TRIGGER before_profile_delete_keep_direct_chats
   FOR EACH ROW EXECUTE FUNCTION keep_direct_chat_for_survivor();
 
 -- #221: the relaxed check_group_participants is for account deletion only.
--- Signed-in users still may not create or leave a 1-to-1 chat with an empty
--- side, nor write the kept key. The deletion trigger runs as its owner and is
--- not affected, and the survivor can still archive the chat.
+-- Signed-in users may not create a 1-to-1 chat with an empty side, change who
+-- is in one (empty a side, fill an empty one, or swap the other person), nor
+-- write the kept key. The deletion trigger runs as its owner and is not
+-- affected, and the survivor can still archive the chat.
 CREATE OR REPLACE FUNCTION guard_direct_chat_departure()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SET search_path = public
 AS $$
 DECLARE
-  empties_a_side BOOLEAN;
+  changes_sides BOOLEAN;
   writes_key BOOLEAN;
 BEGIN
   IF current_user NOT IN ('authenticated', 'anon') THEN
     RETURN NEW;
   END IF;
 
-  empties_a_side := NOT NEW.is_group
-    AND (NEW.participant_1_id IS NULL OR NEW.participant_2_id IS NULL);
-
   IF TG_OP = 'INSERT' THEN
+    changes_sides := NOT NEW.is_group
+      AND (NEW.participant_1_id IS NULL OR NEW.participant_2_id IS NULL);
     writes_key := NEW.departed_public_key IS NOT NULL;
   ELSE
     writes_key := NEW.departed_public_key IS DISTINCT FROM OLD.departed_public_key;
-    empties_a_side := empties_a_side AND (
+    -- Upgrading to a group (NEW.is_group) stays allowed.
+    changes_sides := NOT NEW.is_group AND (
       OLD.is_group
       OR NEW.participant_1_id IS DISTINCT FROM OLD.participant_1_id
       OR NEW.participant_2_id IS DISTINCT FROM OLD.participant_2_id);
   END IF;
 
-  IF empties_a_side OR writes_key THEN
-    RAISE EXCEPTION 'only account deletion can leave a one-to-one chat with one participant'
+  IF changes_sides OR writes_key THEN
+    RAISE EXCEPTION 'only account deletion can change who is in a one-to-one chat'
       USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
