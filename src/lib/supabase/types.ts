@@ -171,6 +171,7 @@ export type Database = {
           created_at: string;
           created_by: string | null;
           current_key_version: number;
+          departed_public_key: Json | null;
           group_name: string | null;
           id: string;
           is_group: boolean;
@@ -184,6 +185,7 @@ export type Database = {
           created_at?: string;
           created_by?: string | null;
           current_key_version?: number;
+          departed_public_key?: Json | null;
           group_name?: string | null;
           id?: string;
           is_group?: boolean;
@@ -197,6 +199,7 @@ export type Database = {
           created_at?: string;
           created_by?: string | null;
           current_key_version?: number;
+          departed_public_key?: Json | null;
           group_name?: string | null;
           id?: string;
           is_group?: boolean;

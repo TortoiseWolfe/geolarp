@@ -102,6 +102,33 @@ describe('the OAuth buttons can render at all (#134)', () => {
   });
 });
 
+describe('the hosted tests agree with the build about the buttons (#228)', () => {
+  const passes = (workflow, flag) =>
+    (
+      read(workflow).match(
+        new RegExp(
+          `^\\s*${flag}:\\s*\\$\\{\\{\\s*vars\\.${flag}\\s*\\}\\}`,
+          'gm'
+        )
+      ) || []
+    ).length;
+
+  for (const { flag } of PROVIDERS) {
+    it(`e2e.yml passes ${flag} into the build and into the test run`, () => {
+      assert.strictEqual(
+        passes('.github/workflows/e2e.yml', flag),
+        2,
+        `e2e.yml must pass ${flag} twice: without the build one the hosted page has ` +
+          'no button, without the test one the specs think it is switched off'
+      );
+    });
+
+    it(`smoke.yml passes ${flag} to the live-site checks`, () => {
+      assert.strictEqual(passes('.github/workflows/smoke.yml', flag), 1);
+    });
+  }
+});
+
 describe('an inherited client id cannot be paired with a real secret (#134)', () => {
   const setter = read(SETTER);
   const config = read(CONFIG);
