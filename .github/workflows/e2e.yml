@@ -864,8 +864,18 @@ jobs:
           echo "$PROJECT shard $SHARD_NUM: waiting ${DELAY}s"
           sleep $DELAY
 
+      # A test that needs an Edge Function nobody has published cannot pass
+      # against the hosted project (#221). This asks, and leaves out only those;
+      # they still run in e2e-local.yml, which serves this commit's functions.
+      - name: Find functions the hosted project does not have
+        id: functions
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+        run: node scripts/ci/hosted-function-tests.mjs
+
       - name: Run E2E tests (${{ matrix.project }} ${{ matrix.shard }})
         env:
+          UNPUBLISHED: ${{ steps.functions.outputs.invert }}
           CI: true
           SKIP_WEBSERVER: true
           BASE_URL: http://localhost:3000
@@ -897,7 +907,11 @@ jobs:
           if [ -n "$WORKERS" ]; then
             WORKERS_FLAG="--workers=$WORKERS"
           fi
-          scripts/ci/playwright-in-container.sh test \
+          FILTER=()
+          if [ -n "$UNPUBLISHED" ]; then
+            FILTER=(--grep-invert="$UNPUBLISHED")
+          fi
+          scripts/ci/playwright-in-container.sh test "${FILTER[@]}" \
             --project="$PROJECT" \
             --shard="$SHARD" \
             --reporter=list,blob,./tests/e2e/reporters/assertion-count-reporter.ts \
