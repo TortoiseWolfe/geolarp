@@ -39,6 +39,8 @@ import { execFileSync } from 'node:child_process';
  *     rather than the property.
  *   - `package.json` / lockfile — a dependency bump can change client behaviour under
  *     test without touching a single listed source path.
+ *   - E2E auth setup changes (e.g., sign-out scope) can affect hosted session behavior
+ *     and must trigger conformance (#219).
  */
 export const CONFORMANCE_PATHS = [
   'supabase/migrations/',
@@ -56,6 +58,8 @@ export const CONFORMANCE_PATHS = [
   'package.json',
   'pnpm-lock.yaml',
   '.github/workflows/conformance.yml',
+  'tests/e2e/global-setup.ts',
+  'scripts/__tests__/e2e-setup-signout-is-local.test.js',
 ];
 
 /** True when any changed file is one this suite's verdict can depend on. */

@@ -236,6 +236,11 @@ jobs:
           # it away from precisely the runs that need it. deploy.yml must never
           # set this; scripts/__tests__/e2e-map-handle.test.js enforces that.
           NEXT_PUBLIC_E2E: 'true'
+          # The sign-in buttons are build-time flags (#134). Without these two
+          # lines the hosted build never renders them, whatever the Variables
+          # say, and oauth-csrf.spec.ts has nothing to click.
+          NEXT_PUBLIC_AUTH_GITHUB_ENABLED: ${{ vars.NEXT_PUBLIC_AUTH_GITHUB_ENABLED }}
+          NEXT_PUBLIC_AUTH_GOOGLE_ENABLED: ${{ vars.NEXT_PUBLIC_AUTH_GOOGLE_ENABLED }}
           # The E2E suite serves this build from the ROOT (`serve out -l 3000`).
           # DISABLE_BASE_PATH forces a basePath-less build so /_next/*.js assets
           # resolve at /. If the build baked in the GitHub Pages basePath
@@ -859,8 +864,18 @@ jobs:
           echo "$PROJECT shard $SHARD_NUM: waiting ${DELAY}s"
           sleep $DELAY
 
+      # A test that needs an Edge Function nobody has published cannot pass
+      # against the hosted project (#221). This asks, and leaves out only those;
+      # they still run in e2e-local.yml, which serves this commit's functions.
+      - name: Find functions the hosted project does not have
+        id: functions
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+        run: node scripts/ci/hosted-function-tests.mjs
+
       - name: Run E2E tests (${{ matrix.project }} ${{ matrix.shard }})
         env:
+          UNPUBLISHED: ${{ steps.functions.outputs.invert }}
           CI: true
           SKIP_WEBSERVER: true
           BASE_URL: http://localhost:3000
@@ -872,6 +887,10 @@ jobs:
           TEST_USER_SECONDARY_PASSWORD: ${{ secrets.TEST_USER_SECONDARY_PASSWORD }}
           TEST_USER_TERTIARY_EMAIL: ${{ vars.TEST_USER_TERTIARY_EMAIL }}
           TEST_USER_TERTIARY_PASSWORD: ${{ secrets.TEST_USER_TERTIARY_PASSWORD }}
+          # Which sign-in buttons the build above offers: oauth-csrf.spec.ts
+          # holds the page to the same answer.
+          NEXT_PUBLIC_AUTH_GITHUB_ENABLED: ${{ vars.NEXT_PUBLIC_AUTH_GITHUB_ENABLED }}
+          NEXT_PUBLIC_AUTH_GOOGLE_ENABLED: ${{ vars.NEXT_PUBLIC_AUTH_GOOGLE_ENABLED }}
           PROJECT: ${{ matrix.project }}
           SHARD: ${{ matrix.shard }}
           # Per-job worker override (only set for the *-msg-iso slice). Empty
@@ -888,10 +907,14 @@ jobs:
           if [ -n "$WORKERS" ]; then
             WORKERS_FLAG="--workers=$WORKERS"
           fi
-          scripts/ci/playwright-in-container.sh test \
+          FILTER=()
+          if [ -n "$UNPUBLISHED" ]; then
+            FILTER=(--grep-invert="$UNPUBLISHED")
+          fi
+          scripts/ci/playwright-in-container.sh test "${FILTER[@]}" \
             --project="$PROJECT" \
             --shard="$SHARD" \
-            --reporter=blob,./tests/e2e/reporters/assertion-count-reporter.ts \
+            --reporter=list,blob,./tests/e2e/reporters/assertion-count-reporter.ts \
             --trace=on-first-retry \
             --no-deps \
             $WORKERS_FLAG

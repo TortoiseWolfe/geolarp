@@ -402,47 +402,49 @@ test.describe('GDPR Account Deletion', () => {
     }
   });
 
-  test('should delete account and redirect to sign-in (T192)', async ({
-    browser,
-  }) => {
-    // DESTRUCTIVE: this actually deletes THIS test's throwaway viewer. Per-test
-    // isolation makes that safe — no shared user is harmed — and afterEach's
-    // teardown tolerates the now-deleted viewer (best-effort).
-    const account = await openAccountAsViewer(browser, fixture!);
-    try {
-      const page = account.page;
+  test(
+    'should delete account and redirect to sign-in (T192)',
+    { tag: '@needs-fn-delete-account' },
+    async ({ browser }) => {
+      // DESTRUCTIVE: this actually deletes THIS test's throwaway viewer. Per-test
+      // isolation makes that safe — no shared user is harmed — and afterEach's
+      // teardown tolerates the now-deleted viewer (best-effort).
+      const account = await openAccountAsViewer(browser, fixture!);
+      try {
+        const page = account.page;
 
-      const deleteButton = page.getByRole('button', {
-        name: /Delete Account/i,
-      });
-      await deleteButton.click();
+        const deleteButton = page.getByRole('button', {
+          name: /Delete Account/i,
+        });
+        await deleteButton.click();
 
-      const modal = page.getByRole('dialog');
-      await expect(modal).toBeVisible();
-      await settleFrames(page);
+        const modal = page.getByRole('dialog');
+        await expect(modal).toBeVisible();
+        await settleFrames(page);
 
-      const confirmInput = page.locator('#confirmation-input');
-      const confirmButton = modal.getByRole('button', {
-        name: /Delete my account permanently/i,
-      });
+        const confirmInput = page.locator('#confirmation-input');
+        const confirmButton = modal.getByRole('button', {
+          name: /Delete my account permanently/i,
+        });
 
-      // Type confirmation
-      await confirmInput.fill('DELETE');
+        // Type confirmation
+        await confirmInput.fill('DELETE');
 
-      // Click delete button — real deletion against the isolated viewer.
-      await confirmButton.click();
+        // Click delete button — real deletion against the isolated viewer.
+        await confirmButton.click();
 
-      // Should show loading state
-      await expect(page.getByText('Deleting...')).toBeVisible();
+        // Should show loading state
+        await expect(page.getByText('Deleting...')).toBeVisible();
 
-      // Should redirect to sign-in. The static export uses trailing slashes,
-      // so the real URL is `/sign-in/?message=account_deleted` — allow the
-      // optional slash before the query string.
-      await page.waitForURL(/\/sign-in\/?(\?|$)/, { timeout: 30000 });
-    } finally {
-      await account.close();
+        // Should redirect to sign-in. The static export uses trailing slashes,
+        // so the real URL is `/sign-in/?message=account_deleted` — allow the
+        // optional slash before the query string.
+        await page.waitForURL(/\/sign-in\/?(\?|$)/, { timeout: 30000 });
+      } finally {
+        await account.close();
+      }
     }
-  });
+  );
 
   test('should show error message on deletion failure (T192)', async ({
     browser,

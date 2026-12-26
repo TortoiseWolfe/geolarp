@@ -2881,6 +2881,37 @@ export async function deleteIsolatedAdmin(
 }
 
 /**
+ * A throwaway user with NO encryption keys, plus a session to inject.
+ *
+ * For a page that sends keyed users elsewhere (`/messages/setup`), and for a
+ * spec that needs a second signed-in person without a second shared account
+ * (#222). Returns null on failure; tear down with {@link deleteTestUser}.
+ */
+export async function seedKeylessUser(): Promise<{
+  user: TestUser;
+  session: InjectableSession;
+} | null> {
+  const user = await createTestUser(
+    generateTestEmail('iso-keyless'),
+    DEFAULT_TEST_PASSWORD,
+    // The default username is the email's local part, over the 30-char limit.
+    { username: `isokl${Date.now().toString().slice(-8)}` }
+  );
+  if (!user) return null;
+
+  const { session, error } = await signInAsInjectable(
+    user.email,
+    user.password
+  );
+  if (!session) {
+    console.warn('seedKeylessUser: sign-in failed:', error);
+    await deleteTestUser(user.id);
+    return null;
+  }
+  return { user, session };
+}
+
+/**
  * Open a fresh browser context as a throwaway admin, landing on `route`.
  * Mirrors {@link openPaymentHubAs}.
  */

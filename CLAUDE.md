@@ -431,14 +431,19 @@ Most of the pain below traces to one fact — every job shared one cloud Supabas
 | runs on         | **every PR and every push to main**          | push/PR, currently blocked by the budget guard |
 | secrets         | **none** — uses the tracked public demo keys | 32 `secrets.*` references                      |
 | mutex           | none needed; nothing is shared               | repo-wide, `max-parallel: 2`                   |
-| `@hosted` tests | excluded via `--grep-invert`                 | runs everything                                |
+| `@hosted` tests | excluded via `--grep-invert`                 | runs everything, except the next row           |
+| `@needs-fn-*`   | runs them against this commit's functions    | left out while that function is unpublished    |
+
+**A test that calls an Edge Function carries `{ tag: '@needs-fn-<name>' }` and the name goes in
+`scripts/ci/hosted-function-tests.mjs`** (#221). The hosted lane asks whether the project has
+each one, warns on the run for any it does not, and runs the tests again once it is published.
 
 **A PR gets its E2E coverage from the local lane.** Consequences worth knowing before you debug anything:
 
 - **The local lane cannot exhaust production quota**, cannot leak a service-role key, and two runs cannot race each other's cleanup. The #85 class is unreachable there rather than mitigated.
 - **`e2e-local.yml` has NO `paths` filter, deliberately.** Filtering happens in its `changes` job, because a required check that never reports is **pending forever, not skipped** — the same reason `Build` and `Validate Component Structure` are absent from the required set. Never add a trigger path filter to it; `scripts/__tests__/e2e-local-triggers.test.js` fails if you do.
 - **Its ignore list is derived from `e2e.yml`**, not duplicated (`scripts/ci/e2e-local-changes.mjs`). Two lists would drift silently, in the worst direction.
-- **Six `oauth-csrf` tests are tagged `@hosted`** and skipped locally — they wait for a redirect to a real OAuth provider, which a local stack never performs. The #287 detector they carried is now covered on every PR by `auth-config-drift.yml` plus `tests/unit/auth-config-validity.test.ts` instead.
+- **The `oauth-csrf` tests tagged `@hosted`** are skipped locally — the six redirect tests wait for a real OAuth provider, which a local stack never performs. Which of them exist follows `NEXT_PUBLIC_AUTH_GITHUB_ENABLED` / `_GOOGLE_ENABLED`: with a provider switched off, a test saying so stands in for them. The #287 detector they carried is now covered on every PR by `auth-config-drift.yml` plus `tests/unit/auth-config-validity.test.ts` instead.
 - **The lane is REQUIRED.** `E2E (local) result` became a required context once #739 closed (2026-08-15) — the `waitForUIStability` helper that waited three animation frames rather than for anything, duplicated across five messaging specs, was the thing gating it. A PR now cannot merge without this lane green.
 
 The rules below still describe `e2e.yml` and remain correct for it.

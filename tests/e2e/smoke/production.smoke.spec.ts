@@ -3,6 +3,7 @@ import { projectConfig } from '@/config/project.config';
 import { readFile, readdir } from 'fs/promises';
 import { join } from 'path';
 import { assertValidOAuthClientId } from '../utils/oauth-validity';
+import { enabledOAuthProviders } from '@/config/auth-providers';
 
 /**
  * Post-deploy production @smoke suite (#288, item 2).
@@ -21,6 +22,8 @@ import { assertValidOAuthClientId } from '../utils/oauth-validity';
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '';
+// The same two repo Variables the deploy builds with (see smoke.yml).
+const OFFERED = enabledOAuthProviders();
 
 test.describe('@smoke production deploy (#288)', () => {
   test('the auth providers we ship are enabled (/auth/v1/settings)', async ({
@@ -34,15 +37,35 @@ test.describe('@smoke production deploy (#288)', () => {
     const { external } = (await res.json()) as {
       external: Record<string, boolean>;
     };
-    expect(external.github, 'GitHub provider must be enabled').toBe(true);
-    expect(external.google, 'Google provider must be enabled').toBe(true);
+    for (const provider of OFFERED) {
+      expect(external[provider], `${provider} provider must be enabled`).toBe(
+        true
+      );
+    }
     expect(external.email, 'Email provider must be enabled').toBe(true);
   });
 
   // The #287 detector against LIVE prod: a placeholder client_id would appear in
   // the real authorize redirect. Read it from the Location header — no flaky
-  // navigation to the real provider.
+  // navigation to the real provider. A provider that is switched off has no
+  // redirect to read; what must be true then is that the live page offers no
+  // button for it.
   for (const provider of ['github', 'google'] as const) {
+    if (!OFFERED.includes(provider)) {
+      test(`${provider} sign-in is switched off: the live sign-in page offers no button for it`, async ({
+        page,
+      }) => {
+        await page.goto('/sign-in');
+        await expect(page.getByLabel(/email/i).first()).toBeVisible();
+        await expect(
+          page.getByRole('button', {
+            name: new RegExp(`continue with ${provider}`, 'i'),
+          })
+        ).toHaveCount(0);
+      });
+      continue;
+    }
+
     test(`${provider} authorize redirect carries a real, non-placeholder client_id`, async ({
       request,
     }) => {

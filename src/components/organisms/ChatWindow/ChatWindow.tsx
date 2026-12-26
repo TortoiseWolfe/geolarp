@@ -34,6 +34,8 @@ export interface ChatWindowProps {
   onRetryPending?: (id: string) => Promise<void>;
   /** Whether user is blocked */
   isBlocked?: boolean;
+  /** The other participant deleted their account: history stays, no sending */
+  isDeparted?: boolean;
   /** Name of other participant */
   participantName?: string;
   /** Additional CSS classes */
@@ -65,6 +67,7 @@ export default function ChatWindow({
   pendingMessages,
   onRetryPending,
   isBlocked = false,
+  isDeparted = false,
   participantName = 'User',
   className = '',
 }: ChatWindowProps) {
@@ -147,6 +150,16 @@ export default function ChatWindow({
           </div>
         )}
 
+        {/* Deleted account Banner (#221) */}
+        {isDeparted && (
+          <div className="alert m-2" role="status">
+            <span>
+              This person deleted their account. You can still read your
+              messages, but you cannot send new ones.
+            </span>
+          </div>
+        )}
+
         {/* All Messages Undecryptable Banner (Feature 006) */}
         {allMessagesUndecryptable && (
           <div className="alert m-2" role="alert">
@@ -178,7 +191,7 @@ export default function ChatWindow({
           messages={messages}
           pendingMessages={pendingMessages}
           onRetryPending={onRetryPending}
-          onEditMessage={onEditMessage}
+          onEditMessage={isDeparted ? undefined : onEditMessage}
           onDeleteMessage={onDeleteMessage}
           onLoadMore={onLoadMore}
           hasMore={hasMore}
@@ -193,11 +206,11 @@ export default function ChatWindow({
       <div className="border-base-300 bg-base-100 border-t px-4 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <MessageInput
           onSend={onSendMessage}
-          disabled={isBlocked}
+          disabled={isBlocked || isDeparted}
           sending={sending}
           inputRef={messageInputRef}
           placeholder={
-            isBlocked
+            isBlocked || isDeparted
               ? 'You cannot send messages to this user'
               : sending
                 ? 'Setting up encryption...'
