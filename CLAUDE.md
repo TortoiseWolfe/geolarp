@@ -431,12 +431,7 @@ Most of the pain below traces to one fact — every job shared one cloud Supabas
 | runs on         | **every PR and every push to main**          | push/PR, currently blocked by the budget guard |
 | secrets         | **none** — uses the tracked public demo keys | 32 `secrets.*` references                      |
 | mutex           | none needed; nothing is shared               | repo-wide, `max-parallel: 2`                   |
-| `@hosted` tests | excluded via `--grep-invert`                 | runs everything, except the next row           |
-| `@needs-fn-*`   | runs them against this commit's functions    | left out while that function is unpublished    |
-
-**A test that calls an Edge Function carries `{ tag: '@needs-fn-<name>' }` and the name goes in
-`scripts/ci/hosted-function-tests.mjs`** (#221). The hosted lane asks whether the project has
-each one, warns on the run for any it does not, and runs the tests again once it is published.
+| `@hosted` tests | excluded via `--grep-invert`                 | runs everything                                |
 
 **A PR gets its E2E coverage from the local lane.** Consequences worth knowing before you debug anything:
 
