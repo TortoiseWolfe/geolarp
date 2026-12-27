@@ -19,7 +19,7 @@ export default function PrivacyPolicyPage() {
   // internal security audits and stated to users nowhere. The remaining gap is
   // legal content, not engineering, and is tracked separately — do not paper over
   // it by renumbering.
-  const lastUpdated = '2026-08-06';
+  const lastUpdated = '2026-12-27';
 
   return (
     <main className="mx-auto w-full max-w-4xl px-4 py-6 sm:py-8 md:py-12">
@@ -68,9 +68,33 @@ export default function PrivacyPolicyPage() {
           <p>
             <strong>Account data.</strong> Information tied to your account is
             kept for as long as the account exists. When you delete your
-            account, records that reference it — including the security audit
-            log entries above — are removed with it.
+            account, your profile, your messages, your uploaded files and the
+            security audit log entries linked to your account are removed. Some
+            things are kept:
           </p>
+          <ul>
+            <li>
+              In a one-to-one chat, the other person keeps their own messages.
+              We also keep your public encryption key with that chat, so they
+              can still read them.
+            </li>
+            <li>
+              Payment records (amounts, dates and the payment provider&apos;s
+              reference numbers) are kept, with your email address and order
+              details removed.
+            </li>
+            <li>
+              Security audit log entries for a failed sign-in, a failed sign-up
+              or a password reset request are not linked to your account. They
+              can still show your email address until their 90 days are up.
+            </li>
+            <li>
+              Our sign-in system&apos;s own log, and the counters that block
+              repeated sign-in attempts, can still show your email address. If
+              you joined an email list, it keeps your address. Contact us to
+              have these removed.
+            </li>
+          </ul>
         </section>
         <section className="mb-8">
           <h2>10. Children&apos;s Privacy</h2>
