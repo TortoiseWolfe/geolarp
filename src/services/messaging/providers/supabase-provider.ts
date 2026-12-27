@@ -232,12 +232,12 @@ export class SupabaseMessagingProvider implements MessagingDataProvider {
     const msgClient = this.client();
     const { data } = await msgClient
       .from('conversations')
-      .select(
-        'participant_1_id, participant_2_id, is_group, current_key_version, created_by'
-      )
+      // `*`, not a column list: naming departed_public_key would fail the whole
+      // read on a database that does not have the column yet (#221).
+      .select('*')
       .eq('id', conversationId)
       .maybeSingle();
-    return data ?? null;
+    return (data as unknown as ConversationMeta | null) ?? null;
   }
 
   async getProfiles(

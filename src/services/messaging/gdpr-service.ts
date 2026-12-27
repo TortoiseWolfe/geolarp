@@ -11,7 +11,11 @@
  * - Article 17: Right to Erasure
  */
 
-import { createClient } from '@/lib/supabase/client';
+import {
+  createClient,
+  removeStoredAuthTokens,
+  setAllowAuthTokenRemoval,
+} from '@/lib/supabase/client';
 import {
   createMessagingClient,
   type MessageRow,
@@ -26,6 +30,9 @@ import {
   EncryptionError,
   ConnectionError,
 } from '@/types/messaging';
+import { createLogger } from '@/lib/logger';
+
+const logger = createLogger('messaging:gdpr');
 
 /**
  * Data export format for GDPR Article 20 compliance
@@ -191,15 +198,14 @@ export class GDPRService {
         participant_2_id: string;
         participant_1: { username: string | null } | null;
         participant_2: { username: string | null } | null;
+        departed_public_key?: JsonWebKey | null;
       };
       const { data: conversations, error: conversationsError } =
         (await msgClient
           .from('conversations')
           .select(
             `
-          id,
-          participant_1_id,
-          participant_2_id,
+          *,
           participant_1:user_profiles!conversations_participant_1_id_fkey(username),
           participant_2:user_profiles!conversations_participant_2_id_fkey(username)
         `
@@ -294,8 +300,11 @@ export class GDPRService {
             ? conv.participant_2_id
             : conv.participant_1_id;
 
-        const otherUsername =
-          conv.participant_1_id === user.id
+        // No other id: that person deleted their account and the chat stayed
+        // readable through the public key kept on it (#221).
+        const otherUsername = !otherParticipantId
+          ? 'Deleted User'
+          : conv.participant_1_id === user.id
             ? conv.participant_2?.username || 'Unknown'
             : conv.participant_1?.username || 'Unknown';
 
@@ -316,8 +325,9 @@ export class GDPRService {
         // getPrivateKey() returns a non-extractable CryptoKey directly;
         // no JWK import step needed.
         const privateKey = await encryptionService.getPrivateKey(user.id);
-        const otherPublicKey =
-          await keyManagementService.getUserPublicKey(otherParticipantId);
+        const otherPublicKey = otherParticipantId
+          ? await keyManagementService.getUserPublicKey(otherParticipantId)
+          : (conv.departed_public_key ?? null);
 
         if (!privateKey || !otherPublicKey) {
           // Cannot decrypt messages without keys - skip this conversation
@@ -557,25 +567,7 @@ export class GDPRService {
     }
 
     try {
-      // Step 1: Delete encryption keys from IndexedDB
-      await messagingDb.messaging_private_keys
-        .where('userId')
-        .equals(user.id)
-        .delete();
-
-      // Delete queued messages
-      await messagingDb.messaging_queued_messages
-        .where('sender_id')
-        .equals(user.id)
-        .delete();
-
-      // Delete cached messages
-      await messagingDb.messaging_cached_messages
-        .where('sender_id')
-        .equals(user.id)
-        .delete();
-
-      // Step 2: Delete the ACCOUNT, server-side (#859).
+      // Step 1: Delete the ACCOUNT, server-side (#859).
       //
       // This used to be `.from('user_profiles').delete().eq('id', user.id)` from the
       // browser, with a comment claiming it triggered "auth.users deletion (ON DELETE
@@ -598,8 +590,13 @@ export class GDPRService {
       }>('delete-account', { method: 'POST' });
 
       if (deleteError) {
+        // A non-2xx reply carries the function's own sentence in its body, for
+        // example the refusal while a subscription is running.
+        const body = await (deleteError as { context?: Response }).context
+          ?.json?.()
+          .catch(() => null);
         throw new ConnectionError(
-          'Failed to delete account: ' + deleteError.message
+          'Failed to delete account: ' + (body?.error ?? deleteError.message)
         );
       }
 
@@ -612,8 +609,50 @@ export class GDPRService {
         );
       }
 
-      // Step 3: Sign out (user no longer exists)
-      await supabase.auth.signOut();
+      // Step 2: Only now that the account is confirmed gone, drop this browser's
+      // copies. A refused deletion keeps the keys that read the messages (#221).
+      try {
+        await messagingDb.messaging_private_keys
+          .where('userId')
+          .equals(user.id)
+          .delete();
+
+        // Delete queued messages
+        await messagingDb.messaging_queued_messages
+          .where('sender_id')
+          .equals(user.id)
+          .delete();
+
+        // Delete cached messages
+        await messagingDb.messaging_cached_messages
+          .where('sender_id')
+          .equals(user.id)
+          .delete();
+      } catch (localError) {
+        // The account is already gone; still sign out below.
+        logger.warn('Could not clear local message data', {
+          error: localError,
+        });
+      }
+
+      // Step 3: Sign out this browser only (the user no longer exists).
+      // Auth storage ignores removal of the auth token unless it is allowed,
+      // and a token left behind makes AuthContext dismiss the sign-out as
+      // spurious: the deleted user stays signed in and keeps their keys.
+      setAllowAuthTokenRemoval(true);
+      try {
+        const { error: signOutError } = await supabase.auth.signOut({
+          scope: 'local',
+        });
+        // A failed sign-out call (a dropped connection) leaves the session in
+        // place and emits nothing, so clean up here. The account is already gone.
+        if (signOutError) {
+          removeStoredAuthTokens();
+          keyManagementService.clearKeys();
+        }
+      } finally {
+        setAllowAuthTokenRemoval(false);
+      }
     } catch (error) {
       if (
         error instanceof AuthenticationError ||

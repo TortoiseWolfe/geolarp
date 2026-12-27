@@ -141,6 +141,9 @@ describe('Auth Config Drift can be a required check (#870)', () => {
       '.env.example',
       'tests/unit/auth-config-validity.test.ts',
       'scripts/supabase/anything-else.ts',
+      // Published to the live project by hand (#221).
+      'supabase/functions/delete-account/index.ts',
+      'supabase/migrations/20251006_complete_monolithic_setup.sql',
     ]) {
       assert.ok(needsDriftCheck([f]), `${f} must require the drift check`);
     }

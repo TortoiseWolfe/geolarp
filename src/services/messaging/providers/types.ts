@@ -113,6 +113,7 @@ export type ConversationMeta = Pick<
   | 'is_group'
   | 'current_key_version'
   | 'created_by'
+  | 'departed_public_key'
 >;
 
 export interface EditMessagePayload {

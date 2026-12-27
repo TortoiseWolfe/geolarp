@@ -679,6 +679,14 @@ export class GroupService {
         ? conv.participant_2_id
         : conv.participant_1_id;
 
+    // Upgrading would drop the departed person's key and lose the history (#221).
+    if (!otherParticipant) {
+      throw new ValidationError(
+        'This person deleted their account, so this chat cannot become a group',
+        'conversation_id'
+      );
+    }
+
     const newIds = Array.from(new Set(member_ids ?? [])).filter(
       (id) => id !== user.id && id !== otherParticipant
     );

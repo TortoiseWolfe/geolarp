@@ -413,6 +413,161 @@ CREATE INDEX IF NOT EXISTS idx_orders_intent_id ON orders(intent_id);
 
 COMMENT ON TABLE orders IS 'One order per purchase. status is advanced by the webhook and the admin panel only — never by the buyer (FR-011).';
 
+-- Account deletion (#221): payment records are kept and DETACHED. The default
+-- delete rule refused to remove any account that had ever paid. A detached row
+-- matches no auth.uid() policy, so only service_role and admins can read it.
+-- DROP + ADD so the rule changes on an already provisioned database too.
+ALTER TABLE subscriptions ALTER COLUMN template_user_id DROP NOT NULL;
+
+ALTER TABLE payment_intents DROP CONSTRAINT IF EXISTS payment_intents_template_user_id_fkey;
+ALTER TABLE payment_intents ADD CONSTRAINT payment_intents_template_user_id_fkey
+  FOREIGN KEY (template_user_id) REFERENCES auth.users(id) ON DELETE SET NULL;
+
+ALTER TABLE subscriptions DROP CONSTRAINT IF EXISTS subscriptions_template_user_id_fkey;
+ALTER TABLE subscriptions ADD CONSTRAINT subscriptions_template_user_id_fkey
+  FOREIGN KEY (template_user_id) REFERENCES auth.users(id) ON DELETE SET NULL;
+
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_buyer_user_id_fkey;
+ALTER TABLE orders ADD CONSTRAINT orders_buyer_user_id_fkey
+  FOREIGN KEY (buyer_user_id) REFERENCES auth.users(id) ON DELETE SET NULL;
+
+-- #221: the kept records lose their personal details. Amounts, dates, product
+-- and provider ids stay. BEFORE DELETE, so the ids above still point at the
+-- account, and in the same transaction, so a refused deletion blanks nothing.
+CREATE OR REPLACE FUNCTION blank_payment_records_of_deleted_user()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  -- Events the provider sent: those linked to this account's own payments, and
+  -- unlinked ones carrying ids our server gave the provider, or naming its
+  -- CONFIRMED email. Nothing the account can point at another person's payment
+  -- is matched on.
+  UPDATE webhook_events w
+     SET event_data = '{}'::jsonb, processing_error = NULL
+   WHERE w.related_subscription_id IN
+           (SELECT s.id FROM subscriptions s WHERE s.template_user_id = OLD.id)
+      OR w.related_payment_id IN
+           (SELECT r.id FROM payment_results r
+              JOIN payment_intents i ON i.id = r.intent_id
+             WHERE i.template_user_id = OLD.id)
+      OR w.event_data->'metadata'->>'template_user_id' = OLD.id::text
+      OR w.event_data->>'custom_id' = OLD.id::text
+      OR EXISTS
+           (SELECT 1 FROM payment_intents i
+             WHERE i.template_user_id = OLD.id
+               AND i.id::text IN
+                     (w.event_data->'metadata'->>'intent_id',
+                      CASE WHEN NOT EXISTS
+                             (SELECT 1 FROM auth.users u
+                               WHERE u.id::text = w.event_data->>'custom_id')
+                           THEN w.event_data->>'custom_id' END))
+      OR EXISTS
+           (SELECT 1 FROM payment_results r
+              JOIN payment_intents i ON i.id = r.intent_id
+             WHERE i.template_user_id = OLD.id
+               AND r.transaction_id IN (w.event_data->>'id',
+                                        w.event_data->>'payment_intent'))
+      OR (w.related_subscription_id IS NULL
+          AND w.related_payment_id IS NULL
+          AND OLD.email_confirmed_at IS NOT NULL
+          AND COALESCE(OLD.email, '') <> ''
+          AND strpos(lower(w.event_data::text),
+                     '"' || lower(OLD.email) || '"') > 0);
+
+  UPDATE payment_results r
+     SET error_message = NULL
+    FROM payment_intents i
+   WHERE i.id = r.intent_id AND i.template_user_id = OLD.id;
+
+  UPDATE payment_intents
+     SET customer_email = '[deleted]', metadata = '{}'::jsonb
+   WHERE template_user_id = OLD.id;
+
+  UPDATE subscriptions
+     SET customer_email = '[deleted]', cancellation_reason = NULL
+   WHERE template_user_id = OLD.id;
+
+  UPDATE orders
+     SET buyer_email = '[deleted]', intake_data = '{}'::jsonb,
+         fulfillment_notes = NULL
+   WHERE buyer_user_id = OLD.id;
+
+  RETURN OLD;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION blank_payment_records_of_deleted_user() FROM PUBLIC;
+
+DROP TRIGGER IF EXISTS before_auth_user_delete_blank_payments ON auth.users;
+CREATE TRIGGER before_auth_user_delete_blank_payments
+  BEFORE DELETE ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION blank_payment_records_of_deleted_user();
+
+-- A provider keeps sending events after the account is gone (a cancelled
+-- subscription ends later). Those are stored blank too. The mark of a deleted
+-- account is a kept record with NO owner: row-level security stops a user from
+-- writing one, while '[deleted]' alone could be typed by anyone.
+CREATE OR REPLACE FUNCTION blank_webhook_event_of_deleted_user()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  -- PayPal's custom_id is the account on a subscription, an intent otherwise.
+  account TEXT := COALESCE(
+    NEW.event_data->'metadata'->>'template_user_id',
+    CASE WHEN NEW.event_type LIKE 'BILLING.SUBSCRIPTION.%'
+         THEN NEW.event_data->>'custom_id' END);
+  -- An account's id is never read as an intent id, whatever an intent is named.
+  intent_ref TEXT := CASE WHEN NOT EXISTS
+                            (SELECT 1 FROM auth.users u
+                              WHERE u.id::text = NEW.event_data->>'custom_id')
+                          THEN NEW.event_data->>'custom_id' END;
+BEGIN
+  IF (account IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id::text = account))
+    OR EXISTS
+         (SELECT 1 FROM subscriptions s
+           WHERE s.template_user_id IS NULL
+             AND s.customer_email = '[deleted]'
+             AND (s.id = NEW.related_subscription_id
+                  OR s.provider_subscription_id IN
+                       (NEW.event_data->>'id',
+                        NEW.event_data->>'subscription',
+                        NEW.event_data->>'billing_agreement_id')))
+    OR EXISTS
+         (SELECT 1 FROM payment_intents i
+           WHERE i.template_user_id IS NULL
+             AND i.customer_email = '[deleted]'
+             AND i.id::text IN (NEW.event_data->'metadata'->>'intent_id',
+                                intent_ref))
+    OR EXISTS
+         (SELECT 1 FROM payment_results r
+            JOIN payment_intents i ON i.id = r.intent_id
+           WHERE i.template_user_id IS NULL
+             AND i.customer_email = '[deleted]'
+             AND (r.id = NEW.related_payment_id
+                  OR r.transaction_id IN (NEW.event_data->>'id',
+                                          NEW.event_data->>'payment_intent')))
+  THEN
+    NEW.event_data := '{}'::jsonb;
+    NEW.processing_error := NULL;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION blank_webhook_event_of_deleted_user() FROM PUBLIC;
+
+DROP TRIGGER IF EXISTS before_webhook_event_write_blank_deleted ON webhook_events;
+CREATE TRIGGER before_webhook_event_write_blank_deleted
+  BEFORE INSERT OR UPDATE ON webhook_events
+  FOR EACH ROW EXECUTE FUNCTION blank_webhook_event_of_deleted_user();
+
 -- Catalog seed (T006). Ten SKUs, ids matching the storefront exactly so a card on
 -- /pricing and a row here are the same thing. Idempotent: ON CONFLICT re-asserts
 -- price and copy, so this file remains the source of truth for both.
@@ -2067,9 +2222,8 @@ GRANT EXECUTE ON FUNCTION admin_messaging_trends(TIMESTAMPTZ, TIMESTAMPTZ, INT) 
 -- NO group_name. The admin sees "conversation abc has 800 messages", not
 -- "Alice and Bob have 800 messages".
 --
--- participant_count: the check_group_participants constraint guarantees
--- both participant columns are NOT NULL for is_group=FALSE, so direct
--- chats are hard-coded to 2. Groups count active conversation_members.
+-- participant_count: direct chats are reported as 2, including one whose
+-- other participant has since deleted their account (#221). Groups count active conversation_members.
 --
 -- message_count: non-deleted, non-system. 'member_joined' etc. are
 -- protocol noise, not user traffic.
@@ -3040,7 +3194,9 @@ ALTER TABLE conversations
 -- Drop existing constraint if it exists (for idempotency)
 ALTER TABLE conversations DROP CONSTRAINT IF EXISTS check_group_participants;
 ALTER TABLE conversations ADD CONSTRAINT check_group_participants CHECK (
-  (is_group = false AND participant_1_id IS NOT NULL AND participant_2_id IS NOT NULL)
+  -- #221: a 1-to-1 chat outlives one deleted participant (that side is NULL).
+  -- With both gone the chat is deleted (keep_direct_chat_for_survivor below).
+  (is_group = false AND (participant_1_id IS NOT NULL OR participant_2_id IS NOT NULL))
   OR
   -- #247: created_by may be NULL for a group whose creator has been deleted
   -- (right-to-erasure). The group survives for its remaining members; the
@@ -3064,6 +3220,112 @@ ALTER TABLE conversations DROP CONSTRAINT IF EXISTS conversations_created_by_fke
 ALTER TABLE conversations
   ADD CONSTRAINT conversations_created_by_fkey
   FOREIGN KEY (created_by) REFERENCES user_profiles(id) ON DELETE SET NULL;
+
+-- #221: deleting an account must not remove the OTHER person's messages.
+-- participant_*_id cascade from user_profiles, so without this the whole 1-to-1
+-- chat went with whichever side left. The survivor's own messages are encrypted
+-- with ECDH(their private key, the departed person's public key), so that public
+-- key is kept on the chat; without it the messages survive but cannot be read.
+-- The departed person's messages, private data and key rows still cascade away.
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS departed_public_key JSONB;
+COMMENT ON COLUMN conversations.departed_public_key IS
+  'Public ECDH JWK of a deleted 1-to-1 participant, kept so the other person can still read the chat (#221).';
+
+CREATE OR REPLACE FUNCTION keep_direct_chat_for_survivor()
+RETURNS TRIGGER
+SECURITY DEFINER
+SET search_path = public
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  chat RECORD;
+  departed_key JSONB;
+BEGIN
+  -- The key the other person's client has been using: newest unrevoked, else
+  -- the newest of any.
+  SELECT public_key INTO departed_key
+  FROM user_encryption_keys
+  WHERE user_id = OLD.id
+  ORDER BY revoked ASC, created_at DESC
+  LIMIT 1;
+
+  -- FOR UPDATE so two people deleting at once see each other's change.
+  FOR chat IN
+    SELECT id, participant_1_id, participant_2_id
+    FROM conversations
+    WHERE is_group = FALSE
+      AND (participant_1_id = OLD.id OR participant_2_id = OLD.id)
+    ORDER BY id
+    FOR UPDATE
+  LOOP
+    IF chat.participant_1_id IS NULL OR chat.participant_2_id IS NULL THEN
+      -- The other side left earlier: nobody remains to read it.
+      DELETE FROM conversations WHERE id = chat.id;
+    ELSIF chat.participant_1_id = OLD.id THEN
+      UPDATE conversations
+      SET participant_1_id = NULL, departed_public_key = departed_key
+      WHERE id = chat.id;
+    ELSE
+      UPDATE conversations
+      SET participant_2_id = NULL, departed_public_key = departed_key
+      WHERE id = chat.id;
+    END IF;
+  END LOOP;
+
+  RETURN OLD;
+END;
+$$;
+
+-- BEFORE DELETE: runs while the departing person's key rows still exist, and
+-- leaves the participant cascade nothing to remove.
+DROP TRIGGER IF EXISTS before_profile_delete_keep_direct_chats ON user_profiles;
+CREATE TRIGGER before_profile_delete_keep_direct_chats
+  BEFORE DELETE ON user_profiles
+  FOR EACH ROW EXECUTE FUNCTION keep_direct_chat_for_survivor();
+
+-- #221: the relaxed check_group_participants is for account deletion only.
+-- Signed-in users may not create a 1-to-1 chat with an empty side, change who
+-- is in one (empty a side, fill an empty one, or swap the other person), nor
+-- write the kept key. The deletion trigger runs as its owner and is not
+-- affected, and the survivor can still archive the chat.
+CREATE OR REPLACE FUNCTION guard_direct_chat_departure()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE
+  changes_sides BOOLEAN;
+  writes_key BOOLEAN;
+BEGIN
+  IF current_user NOT IN ('authenticated', 'anon') THEN
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'INSERT' THEN
+    changes_sides := NOT NEW.is_group
+      AND (NEW.participant_1_id IS NULL OR NEW.participant_2_id IS NULL);
+    writes_key := NEW.departed_public_key IS NOT NULL;
+  ELSE
+    writes_key := NEW.departed_public_key IS DISTINCT FROM OLD.departed_public_key;
+    -- Upgrading to a group (NEW.is_group) stays allowed.
+    changes_sides := NOT NEW.is_group AND (
+      OLD.is_group
+      OR NEW.participant_1_id IS DISTINCT FROM OLD.participant_1_id
+      OR NEW.participant_2_id IS DISTINCT FROM OLD.participant_2_id);
+  END IF;
+
+  IF changes_sides OR writes_key THEN
+    RAISE EXCEPTION 'only account deletion can change who is in a one-to-one chat'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS before_conversation_write_guard_departure ON conversations;
+CREATE TRIGGER before_conversation_write_guard_departure
+  BEFORE INSERT OR UPDATE ON conversations
+  FOR EACH ROW EXECUTE FUNCTION guard_direct_chat_departure();
 
 -- T007: Add key_version column to messages table
 ALTER TABLE messages
