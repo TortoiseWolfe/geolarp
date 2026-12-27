@@ -249,11 +249,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(session?.user ?? null);
       setIsLoading(false);
 
+      // Account deletion: the modal on /account signs out once the server has
+      // deleted the user, then routes to /sign-in?message=account_deleted
+      // itself. The home redirect below would override that. The sign-out
+      // still takes the local path, which clears the deleted person's keys.
+      const isAccountDeletion =
+        typeof sessionStorage !== 'undefined' &&
+        sessionStorage.getItem('account_deletion_in_progress') === 'true';
+
       // FR-009: real cross-tab sign-out — redirect to home.
       // Reaching this branch means: SIGNED_OUT fired AND it's not a local
       // sign-out AND the auth-token is gone/expired (we cleared it in
       // another tab, or the refresh token was revoked server-side).
-      if (_event === 'SIGNED_OUT' && !isLocalSignOut.current) {
+      if (
+        _event === 'SIGNED_OUT' &&
+        !isLocalSignOut.current &&
+        !isAccountDeletion
+      ) {
         // Never hijack the confirmation/OAuth landing page: during email
         // confirmation no auth-token exists yet, so a transient SIGNED_OUT
         // passes the validity guard above — and the callback page owns its

@@ -28,4 +28,17 @@ describe('ChatWindow', () => {
     const chatWindow = screen.getByTestId('chat-window');
     expect(chatWindow.className).toContain('custom-class');
   });
+
+  it('is read-only when the other account is deleted', () => {
+    render(
+      <ChatWindow
+        conversationId="test-id"
+        messages={[]}
+        onSendMessage={vi.fn()}
+        isDeparted
+      />
+    );
+    expect(screen.getByText(/deleted their account/i)).toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toBeDisabled();
+  });
 });

@@ -39,6 +39,8 @@ export interface ConversationRow {
   archived_by_participant_1: boolean;
   archived_by_participant_2: boolean;
   created_at: string;
+  /** Public key of a deleted 1-to-1 participant, whose id is then NULL (#221) */
+  departed_public_key?: JsonWebKey | null;
 }
 
 /** Encrypted message record */

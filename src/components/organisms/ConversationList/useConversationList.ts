@@ -143,11 +143,14 @@ export function useConversationList() {
             ? conv.archived_by_participant_1 === true
             : conv.archived_by_participant_2 === true;
 
-          const { data: profile } = await supabase
-            .from('user_profiles')
-            .select('id, username, display_name, avatar_url')
-            .eq('id', otherParticipantId)
-            .maybeSingle();
+          // No other id: they deleted their account and the chat stayed (#221).
+          const { data: profile } = otherParticipantId
+            ? await supabase
+                .from('user_profiles')
+                .select('id, username, display_name, avatar_url')
+                .eq('id', otherParticipantId)
+                .maybeSingle()
+            : { data: null };
 
           const { count: unreadCount } = await msgClient
             .from('messages')
@@ -168,9 +171,9 @@ export function useConversationList() {
             id: conv.id,
             isGroup: false,
             participant: profile || {
-              id: otherParticipantId,
+              id: otherParticipantId ?? '',
               username: null,
-              display_name: null,
+              display_name: otherParticipantId ? null : 'Deleted User',
               avatar_url: null,
             },
             lastMessage: lastMessageData
