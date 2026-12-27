@@ -28,6 +28,8 @@ import { execFileSync } from 'node:child_process';
  * so anything that changes what "desired" means, or how the comparison is made, can
  * change the verdict. `.env.example` is included because #734 documents fork overrides
  * for these values there, and a fork editing them is precisely who needs the check.
+ * E2E auth setup changes (e.g., sign-out scope) can affect hosted session behavior
+ * and must trigger the drift check (#219).
  */
 export const DRIFT_PATHS = [
   'scripts/supabase/',
@@ -35,6 +37,8 @@ export const DRIFT_PATHS = [
   'tests/unit/auth-config-validity.test.ts',
   '.env.example',
   '.github/workflows/auth-config-drift.yml',
+  'tests/e2e/global-setup.ts',
+  'scripts/__tests__/e2e-setup-signout-is-local.test.js',
 ];
 
 /** True when any changed file is one this check's verdict can depend on. */

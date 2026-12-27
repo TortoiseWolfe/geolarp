@@ -44,6 +44,10 @@ jobs:
       BASE_URL: https://geolarp.com
       NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+      # Which sign-in buttons the deploy offers; the @smoke suite holds the live
+      # page and project to the same two Variables deploy.yml builds with.
+      NEXT_PUBLIC_AUTH_GITHUB_ENABLED: ${{ vars.NEXT_PUBLIC_AUTH_GITHUB_ENABLED }}
+      NEXT_PUBLIC_AUTH_GOOGLE_ENABLED: ${{ vars.NEXT_PUBLIC_AUTH_GOOGLE_ENABLED }}
 
     steps:
       - name: Checkout code

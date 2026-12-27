@@ -11,7 +11,11 @@
  * - Article 17: Right to Erasure
  */
 
-import { createClient } from '@/lib/supabase/client';
+import {
+  createClient,
+  removeStoredAuthTokens,
+  setAllowAuthTokenRemoval,
+} from '@/lib/supabase/client';
 import {
   createMessagingClient,
   type MessageRow,
@@ -612,8 +616,24 @@ export class GDPRService {
         );
       }
 
-      // Step 3: Sign out (user no longer exists)
-      await supabase.auth.signOut();
+      // Step 3: Sign out this browser only (the user no longer exists).
+      // Auth storage ignores removal of the auth token unless it is allowed,
+      // and a token left behind makes AuthContext dismiss the sign-out as
+      // spurious: the deleted user stays signed in and keeps their keys.
+      setAllowAuthTokenRemoval(true);
+      try {
+        const { error: signOutError } = await supabase.auth.signOut({
+          scope: 'local',
+        });
+        // A failed sign-out call (a dropped connection) leaves the session in
+        // place and emits nothing, so clean up here. The account is already gone.
+        if (signOutError) {
+          removeStoredAuthTokens();
+          keyManagementService.clearKeys();
+        }
+      } finally {
+        setAllowAuthTokenRemoval(false);
+      }
     } catch (error) {
       if (
         error instanceof AuthenticationError ||
