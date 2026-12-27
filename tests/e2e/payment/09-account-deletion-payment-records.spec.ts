@@ -173,162 +173,156 @@ async function cleanUp(
 test.describe('Deleting a paying account', () => {
   test.describe.configure({ timeout: 90000 });
 
-  test(
-    'is refused while a subscription runs, then keeps blanked records and leaves others alone',
-    { tag: '@needs-fn-delete-account' },
-    async () => {
-      const admin = getAdminClient();
-      test.skip(!admin, 'SUPABASE_SERVICE_ROLE_KEY not configured');
-      if (!admin) return;
+  test('is refused while a subscription runs, then keeps blanked records and leaves others alone', async () => {
+    const admin = getAdminClient();
+    test.skip(!admin, 'SUPABASE_SERVICE_ROLE_KEY not configured');
+    if (!admin) return;
 
-      let leaver: IsolatedSubscription | null = null;
-      let stayer: IsolatedSubscription | null = null;
-      let leaverRecords: Records | null = null;
-      let stayerRecords: Records | null = null;
-      const decoyIds: string[] = [];
-      try {
-        leaver = await seedIsolatedSubscription('active', {
-          prefix: 'iso-leave',
-        });
-        stayer = await seedIsolatedSubscription('active', {
-          prefix: 'iso-stay',
-        });
-        if (!leaver || !stayer) throw new Error('Could not seed accounts');
-        const leaverId = leaver.user.id;
-        const token = leaver.session.access_token;
-        leaverRecords = await seedRecords(admin, leaver);
-        stayerRecords = await seedRecords(admin, stayer);
+    let leaver: IsolatedSubscription | null = null;
+    let stayer: IsolatedSubscription | null = null;
+    let leaverRecords: Records | null = null;
+    let stayerRecords: Records | null = null;
+    const decoyIds: string[] = [];
+    try {
+      leaver = await seedIsolatedSubscription('active', {
+        prefix: 'iso-leave',
+      });
+      stayer = await seedIsolatedSubscription('active', {
+        prefix: 'iso-stay',
+      });
+      if (!leaver || !stayer) throw new Error('Could not seed accounts');
+      const leaverId = leaver.user.id;
+      const token = leaver.session.access_token;
+      leaverRecords = await seedRecords(admin, leaver);
+      stayerRecords = await seedRecords(admin, stayer);
 
-        // Rows a hostile account could write for itself: an intent whose id
-        // is the other account's, and '[deleted]' typed by a live account.
-        const stayerId = stayer.user.id;
-        for (const [owner, id] of [
-          [leaverId, stayerId],
-          [stayerId, undefined],
-        ]) {
-          decoyIds.push(
-            await one(admin, 'payment_intents', {
-              ...(id ? { id } : {}),
-              template_user_id: owner,
-              amount: 100,
-              type: 'one_time',
-              customer_email: '[deleted]',
-            })
-          );
-        }
-
-        const before = await readRecords(admin, leaver, leaverRecords);
-        const control = await readRecords(admin, stayer, stayerRecords);
-        const deleteAccount = () =>
-          admin.functions.invoke('delete-account', {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${token}` },
-          });
-
-        const refused = await deleteAccount();
-        const reply = refused.error?.context as Response | undefined;
-        expect(reply?.status).toBe(409);
-        expect((await reply?.json())?.error).toMatch(/Cancel it first/);
-        expect(await readRecords(admin, leaver, leaverRecords)).toEqual(before);
-        expect(
-          (await admin.auth.admin.getUserById(leaverId)).data.user
-        ).not.toBeNull();
-
-        const { error: cancelError } = await admin
-          .from('subscriptions')
-          .update({ status: 'canceled' })
-          .eq('id', leaver.subscriptionId);
-        expect(cancelError).toBeNull();
-
-        const deleted = await deleteAccount();
-        expect(deleted.error).toBeNull();
-        expect(deleted.data).toEqual({ success: true });
-        expect(
-          (await admin.auth.admin.getUserById(leaverId)).data.user
-        ).toBeNull();
-
-        const after = await readRecords(admin, leaver, leaverRecords);
-        expect(after.subscriptions).toMatchObject([
-          {
-            template_user_id: null,
+      // Rows a hostile account could write for itself: an intent whose id
+      // is the other account's, and '[deleted]' typed by a live account.
+      const stayerId = stayer.user.id;
+      for (const [owner, id] of [
+        [leaverId, stayerId],
+        [stayerId, undefined],
+      ]) {
+        decoyIds.push(
+          await one(admin, 'payment_intents', {
+            ...(id ? { id } : {}),
+            template_user_id: owner,
+            amount: 100,
+            type: 'one_time',
             customer_email: '[deleted]',
-            plan_amount: 999,
-          },
-        ]);
-        expect(after.intents).toMatchObject([
-          {
-            template_user_id: null,
-            customer_email: '[deleted]',
-            metadata: {},
-            amount: 5000,
-          },
-        ]);
-        expect(after.results).toMatchObject([
-          { error_message: null, transaction_id: `txn_${leaverId}` },
-        ]);
-        expect(after.orders).toMatchObject([
-          {
-            buyer_user_id: null,
-            buyer_email: '[deleted]',
-            intake_data: {},
-            fulfillment_notes: null,
-            amount_charged: 5000,
-          },
-        ]);
-        expect(after.events.map((e) => e.event_data)).toEqual([
-          {},
-          {},
-          {},
-          {},
-          {},
-        ]);
-        expect(after.files).toEqual([]);
-
-        expect(await readRecords(admin, stayer, stayerRecords)).toEqual(
-          control
+          })
         );
+      }
 
-        // What the provider sends afterwards is stored blank; the other
-        // account's is stored as sent.
-        const subscriptionOf = (rows: Record<string, unknown>[]) =>
-          rows[0].provider_subscription_id;
-        const cancelled = 'BILLING.SUBSCRIPTION.CANCELLED';
-        const paid = 'invoice.payment_failed';
-        const late: [boolean, string, Record<string, unknown>][] = [
-          [true, paid, { id: subscriptionOf(before.subscriptions) }],
-          [true, paid, { metadata: { template_user_id: leaverId } }],
-          [true, cancelled, { custom_id: leaverId }],
-          [false, paid, { id: subscriptionOf(control.subscriptions) }],
-          [false, cancelled, { custom_id: stayerId }],
-          [false, paid, { metadata: { intent_id: decoyIds[1] } }],
-        ];
-        const stored: unknown[] = [];
-        for (const [index, [blank, event_type, data]] of late.entries()) {
-          const id = await addEvent(admin, `${leaverId}_late_${index}`, {
-            event_type,
-            event_data: { ...data, note: 'sent later' },
-          });
-          (blank ? leaverRecords : stayerRecords).eventIds.push(id);
-          const { data: row, error } = await admin
-            .from('webhook_events')
-            .select('event_data')
-            .eq('id', id)
-            .single();
-          expect(error).toBeNull();
-          stored.push(row?.event_data);
-        }
-        expect(stored).toEqual(
-          late.map(([blank, , data]) =>
-            blank ? {} : { ...data, note: 'sent later' }
-          )
-        );
-      } finally {
-        await cleanUp(admin, leaver, leaverRecords);
-        await cleanUp(admin, stayer, stayerRecords);
-        if (decoyIds.length) {
-          await admin?.from('payment_intents').delete().in('id', decoyIds);
-        }
+      const before = await readRecords(admin, leaver, leaverRecords);
+      const control = await readRecords(admin, stayer, stayerRecords);
+      const deleteAccount = () =>
+        admin.functions.invoke('delete-account', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+
+      const refused = await deleteAccount();
+      const reply = refused.error?.context as Response | undefined;
+      expect(reply?.status).toBe(409);
+      expect((await reply?.json())?.error).toMatch(/Cancel it first/);
+      expect(await readRecords(admin, leaver, leaverRecords)).toEqual(before);
+      expect(
+        (await admin.auth.admin.getUserById(leaverId)).data.user
+      ).not.toBeNull();
+
+      const { error: cancelError } = await admin
+        .from('subscriptions')
+        .update({ status: 'canceled' })
+        .eq('id', leaver.subscriptionId);
+      expect(cancelError).toBeNull();
+
+      const deleted = await deleteAccount();
+      expect(deleted.error).toBeNull();
+      expect(deleted.data).toEqual({ success: true });
+      expect(
+        (await admin.auth.admin.getUserById(leaverId)).data.user
+      ).toBeNull();
+
+      const after = await readRecords(admin, leaver, leaverRecords);
+      expect(after.subscriptions).toMatchObject([
+        {
+          template_user_id: null,
+          customer_email: '[deleted]',
+          plan_amount: 999,
+        },
+      ]);
+      expect(after.intents).toMatchObject([
+        {
+          template_user_id: null,
+          customer_email: '[deleted]',
+          metadata: {},
+          amount: 5000,
+        },
+      ]);
+      expect(after.results).toMatchObject([
+        { error_message: null, transaction_id: `txn_${leaverId}` },
+      ]);
+      expect(after.orders).toMatchObject([
+        {
+          buyer_user_id: null,
+          buyer_email: '[deleted]',
+          intake_data: {},
+          fulfillment_notes: null,
+          amount_charged: 5000,
+        },
+      ]);
+      expect(after.events.map((e) => e.event_data)).toEqual([
+        {},
+        {},
+        {},
+        {},
+        {},
+      ]);
+      expect(after.files).toEqual([]);
+
+      expect(await readRecords(admin, stayer, stayerRecords)).toEqual(control);
+
+      // What the provider sends afterwards is stored blank; the other
+      // account's is stored as sent.
+      const subscriptionOf = (rows: Record<string, unknown>[]) =>
+        rows[0].provider_subscription_id;
+      const cancelled = 'BILLING.SUBSCRIPTION.CANCELLED';
+      const paid = 'invoice.payment_failed';
+      const late: [boolean, string, Record<string, unknown>][] = [
+        [true, paid, { id: subscriptionOf(before.subscriptions) }],
+        [true, paid, { metadata: { template_user_id: leaverId } }],
+        [true, cancelled, { custom_id: leaverId }],
+        [false, paid, { id: subscriptionOf(control.subscriptions) }],
+        [false, cancelled, { custom_id: stayerId }],
+        [false, paid, { metadata: { intent_id: decoyIds[1] } }],
+      ];
+      const stored: unknown[] = [];
+      for (const [index, [blank, event_type, data]] of late.entries()) {
+        const id = await addEvent(admin, `${leaverId}_late_${index}`, {
+          event_type,
+          event_data: { ...data, note: 'sent later' },
+        });
+        (blank ? leaverRecords : stayerRecords).eventIds.push(id);
+        const { data: row, error } = await admin
+          .from('webhook_events')
+          .select('event_data')
+          .eq('id', id)
+          .single();
+        expect(error).toBeNull();
+        stored.push(row?.event_data);
+      }
+      expect(stored).toEqual(
+        late.map(([blank, , data]) =>
+          blank ? {} : { ...data, note: 'sent later' }
+        )
+      );
+    } finally {
+      await cleanUp(admin, leaver, leaverRecords);
+      await cleanUp(admin, stayer, stayerRecords);
+      if (decoyIds.length) {
+        await admin?.from('payment_intents').delete().in('id', decoyIds);
       }
     }
-  );
+  });
 });
