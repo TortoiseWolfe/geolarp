@@ -26,6 +26,7 @@ import {
   type IsolatedAdmin,
 } from '../utils/test-user-factory';
 import { STALE_THRESHOLD_MS } from '../../../src/components/organisms/AdminConversationList/AdminConversationList';
+import type { AdminConversationList as AdminConversationListData } from '../../../src/services/admin/admin-messaging-service';
 
 const BP = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
@@ -176,31 +177,70 @@ test.describe('Admin Conversation List E2E', () => {
   test('flags the seeded >30d conversation as stale, leaves fresh rows unflagged', async ({
     page,
   }) => {
+    const list = page.locator('[data-testid="admin-conversation-list"]');
     const table = page.locator('[data-testid="admin-conversation-list-table"]');
     await expect(table).toBeVisible({ timeout: 15000 });
 
-    // admin_conversation_list sorts by last_activity DESC, so the 45-day-old
-    // seed lands at the bottom. CONVERSATION_PAGE_SIZE is 50 and the DB has
-    // ~6 conversations total — everything fits on page 1.
-    const staleCell = table
-      .locator(`[data-stale="true"]`)
-      .filter({ has: page.getByText('stale') });
-    await expect(staleCell).toHaveCount(1);
+    // The list is sorted by last_activity DESC and paged by 50, and the hosted
+    // project is shared: how many conversations it holds is not ours to assume.
+    // Once it holds 50, the 45-day-old seed is on a later page. So walk the
+    // pages to it, and judge every row against the date the server sent.
+    const listResponse = () =>
+      page.waitForResponse((r) =>
+        r.url().includes('/rest/v1/rpc/admin_conversation_list')
+      );
+    const next = page
+      .getByRole('navigation', { name: 'Conversation list pagination' })
+      .getByRole('button', { name: 'Next' });
 
-    // The stale cell's row contains the seeded ID's truncation. This ties
-    // the badge to the specific row we planted, not just "some row has it".
-    const staleRow = staleCell.locator('xpath=ancestor::tr');
-    await expect(staleRow).toContainText(STALE_CONV_ID.slice(0, 8));
+    let response = listResponse();
+    await page.reload();
+    let freshSeen = 0;
 
-    // And the converse — the demo seed's freshest row (88888888-...801 at
-    // ~yesterday) carries data-stale=false and NO badge. If the component
-    // ever flips to >= or the threshold math drifts, one of these two
-    // assertions catches it.
-    const freshCells = table.locator(`[data-stale="false"]`);
-    const freshCount = await freshCells.count();
-    expect(freshCount).toBeGreaterThan(0);
-    for (let i = 0; i < freshCount; i++) {
-      await expect(freshCells.nth(i).getByText('stale')).toHaveCount(0);
+    for (;;) {
+      const answer = await response;
+      const { conversations } =
+        (await answer.json()) as AdminConversationListData;
+      const older = conversations.filter(
+        (c) => Date.now() - Date.parse(c.last_activity) > STALE_THRESHOLD_MS
+      ).length;
+      freshSeen += conversations.length - older;
+
+      // Wait until THIS page is the one drawn before counting its badges.
+      const { p_offset } = answer.request().postDataJSON() as {
+        p_offset: number;
+      };
+      await expect(list).toContainText(`Showing ${p_offset + 1}–`);
+      await expect(table.locator('[data-stale]')).toHaveCount(
+        conversations.length
+      );
+
+      const staleCells = table.locator('[data-stale="true"]');
+      await expect(staleCells).toHaveCount(older);
+      await expect(staleCells.getByText('stale', { exact: true })).toHaveCount(
+        older
+      );
+      await expect(
+        table.locator('[data-stale="false"]').getByText('stale')
+      ).toHaveCount(0);
+
+      if (conversations.some((c) => c.conversation_id === STALE_CONV_ID)) break;
+
+      await expect(next, 'the seeded row is on some page').toBeEnabled();
+      response = listResponse();
+      await next.click();
     }
+
+    expect(freshSeen, 'some rows are fresh').toBeGreaterThan(0);
+
+    // This ties the badge to the specific row we planted, not just "some row".
+    const plantedRow = table
+      .locator('tbody tr')
+      .filter({ has: page.getByTitle(STALE_CONV_ID) });
+    await expect(
+      plantedRow.locator('[data-stale="true"]').getByText('stale', {
+        exact: true,
+      })
+    ).toBeVisible();
   });
 });
