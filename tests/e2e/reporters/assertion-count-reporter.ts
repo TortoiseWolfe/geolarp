@@ -67,6 +67,7 @@ function output(): string {
 
 class AssertionCountReporter implements Reporter {
   private counts = new Map<string, number>();
+  private passed = new Set<string>();
 
   onStepEnd(test: TestCase, _result: TestResult, step: TestStep): void {
     if (step.category !== EXPECT) return;
@@ -78,22 +79,23 @@ class AssertionCountReporter implements Reporter {
     const key = this.key(test);
     // Record a zero explicitly so a test that ran and asserted nothing is
     // distinguishable from one that never ran at all.
-    if (!this.counts.has(key) && result.status === 'passed') {
-      this.counts.set(key, 0);
+    if (result.status === 'passed') {
+      this.passed.add(key);
     }
   }
 
   async onEnd(): Promise<{ status: FullResult['status'] } | undefined> {
-    const silent = [...this.counts.entries()]
-      .filter(([, n]) => n === 0)
-      .map(([k]) => k)
-      .sort();
+    // Passing tests only (#219). `counts` also holds failed tests that reached an
+    // `expect`; totalling those printed "N passing test(s)" at the end of a shard
+    // whose tests had failed, which read as an infrastructure flake.
+    const observed = this.passed.size;
+    const silent = [...this.passed].filter((k) => !this.counts.get(k)).sort();
 
-    if (this.counts.size === 0) {
+    if (observed === 0) {
       // Non-vacuity. A reporter that observed nothing must say so rather than
       // printing a clean bill of health — that would be the very shape #396 is about.
       console.log(
-        '\n[assertion-count] observed no tests; this run proves nothing about assertion coverage.'
+        '\n[assertion-count] observed no passing tests; this run proves nothing about assertion coverage.'
       );
       this.write({ observed: 0, silent: [] });
       return undefined;
@@ -101,21 +103,21 @@ class AssertionCountReporter implements Reporter {
 
     if (silent.length === 0) {
       console.log(
-        `\n[assertion-count] ${this.counts.size} passing test(s), all ran at least one assertion.`
+        `\n[assertion-count] ${observed} passing test(s), all ran at least one assertion.`
       );
-      this.write({ observed: this.counts.size, silent: [] });
+      this.write({ observed, silent: [] });
       return undefined;
     }
 
     console.log(
-      `\n[assertion-count] ${silent.length} of ${this.counts.size} passing test(s) ran ZERO assertions (#396):`
+      `\n[assertion-count] ${silent.length} of ${observed} passing test(s) ran ZERO assertions (#396):`
     );
     for (const k of silent) console.log(`  ${k}`);
     console.log(
       '  A green result here measured nothing. Usually the page does not contain what ' +
         'the spec guards on — see #842.'
     );
-    this.write({ observed: this.counts.size, silent });
+    this.write({ observed, silent });
 
     if (mode() === 'block') {
       console.log(

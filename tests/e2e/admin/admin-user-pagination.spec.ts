@@ -22,6 +22,7 @@ import {
   injectSessionIntoPage,
   type IsolatedAdmin,
 } from '../utils/test-user-factory';
+import { clearSearchAndExpectFullList } from '../utils/admin-user-list';
 
 // Next.js basePath — empty in local dev, '/geoLARP' in CI/prod
 const BP = process.env.NEXT_PUBLIC_BASE_PATH || '';
@@ -208,17 +209,13 @@ test.describe('Admin User Pagination E2E', () => {
   }) => {
     await openUsers(page);
     const countLine = page.locator('[data-testid="user-count"]');
-    const baseline = await countLine.textContent();
-    const total = await readTotal(page);
 
     const search = page.locator('[data-testid="user-search"]');
     await search.fill('zzz-no-user-can-match-this-zzz');
     // The page debounces at 300ms before refetching.
-    await expect(countLine).not.toHaveText(baseline ?? '', { timeout: 10000 });
-    expect(await readTotal(page)).toBeLessThan(total);
+    await expect(countLine).toHaveText('Showing 0–0 of 0', { timeout: 10000 });
 
-    await search.fill('');
-    await expect(countLine).toHaveText(baseline ?? '', { timeout: 10000 });
+    await clearSearchAndExpectFullList(page);
   });
 
   test('searching returns to the first page', async ({ page }) => {
