@@ -68,8 +68,9 @@ export default function PrivacyPolicyPage() {
           <p>
             <strong>Account data.</strong> Information tied to your account is
             kept for as long as the account exists. When you delete your
-            account, your profile, your messages, your uploaded files and your
-            security audit log entries are removed. Some things are kept:
+            account, your profile, your messages, your uploaded files and the
+            security audit log entries linked to your account are removed. Some
+            things are kept:
           </p>
           <ul>
             <li>
@@ -81,6 +82,11 @@ export default function PrivacyPolicyPage() {
               Payment records (amounts, dates and the payment provider&apos;s
               reference numbers) are kept, with your email address and order
               details removed.
+            </li>
+            <li>
+              Security audit log entries for a failed sign-in, a failed sign-up
+              or a password reset request are not linked to your account. They
+              can still show your email address until their 90 days are up.
             </li>
             <li>
               Our sign-in system&apos;s own log, and the counters that block
