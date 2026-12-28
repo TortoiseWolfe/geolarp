@@ -12,7 +12,8 @@ const BASE = `http://127.0.0.1:${PORT}`;
 export async function withFunction(
   testUrl: string,
   env: Record<string, string>,
-  run: (url: string) => Promise<void>
+  run: (url: string) => Promise<void>,
+  resendStub?: string
 ): Promise<void> {
   if (await answers()) {
     throw new Error(`port ${PORT} is already taken; the test would call that`);
@@ -29,6 +30,7 @@ export async function withFunction(
       '--allow-read',
       new URL('./run-with-stubs.ts', import.meta.url).pathname,
       new URL('./index.ts', testUrl).href,
+      ...(resendStub ? [resendStub] : []),
     ],
     env,
     stdout: 'null',

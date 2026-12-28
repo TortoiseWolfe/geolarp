@@ -14,6 +14,7 @@ import { removeAvatar } from '@/lib/avatar/upload';
 import DataExportButton from '@/components/atomic/DataExportButton';
 import AccountDeletionModal from '@/components/molecular/AccountDeletionModal';
 import { useUserProfile } from '@/hooks/useUserProfile';
+import { saveProfile } from '@/lib/profile/save-profile';
 import {
   checkUsernameAvailable,
   validateBio,
@@ -132,22 +133,12 @@ export default function AccountSettings({
       }
     }
 
-    // Feature 035: Use .upsert() instead of .update() to handle missing rows
-    // .update() returns error:null even when 0 rows updated (silent failure)
-    // .upsert() with onConflict:'id' will INSERT if row missing, UPDATE if exists
-    const { data, error: updateError } = await supabase
-      .from('user_profiles')
-      .upsert(
-        {
-          id: user.id,
-          username: normalizedUsername || null,
-          display_name: displayName?.trim() || null,
-          bio: bio?.trim() || null,
-        },
-        { onConflict: 'id' }
-      )
-      .select()
-      .single();
+    // Feature 035: a missing row is created, and no error with no row is a failure.
+    const { data, error: updateError } = await saveProfile(supabase, user.id, {
+      username: normalizedUsername || null,
+      display_name: displayName?.trim() || null,
+      bio: bio?.trim() || null,
+    });
 
     setLoading(false);
     setIsUpdatingProfile(false);

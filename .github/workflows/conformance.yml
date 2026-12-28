@@ -121,12 +121,21 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Bring up the dual-provider stack (local Supabase + .NET)
+        env:
+          # Production requires a confirmed email address, so this stack does too.
+          GOTRUE_MAILER_AUTOCONFIRM: 'false'
+          GOTRUE_SMTP_MAX_FREQUENCY: 1ms
+          GOTRUE_RATE_LIMIT_EMAIL_SENT: '1000'
+          GOTRUE_EXTERNAL_GITHUB_ENABLED: 'true'
+          GOTRUE_EXTERNAL_GITHUB_CLIENT_ID: conformance-only
+          GOTRUE_EXTERNAL_GITHUB_SECRET: conformance-only
         run: |
-          # Only the services test:rls actually needs — NOT geolarp (the
-          # test runs on the runner, not in the app container) and not the
-          # studio/mail/storage/realtime/meta extras.
+          # Only what the tests below talk to — NOT geolarp (they run on the
+          # runner, not in the app container) and not studio/realtime/meta.
+          # Mail takes the confirmation and reset messages; storage takes avatars.
           docker compose --profile supabase --profile dotnet up -d --build \
-            supabase-db supabase-kong supabase-auth supabase-rest dotnet-messaging
+            supabase-db supabase-kong supabase-auth supabase-rest \
+            supabase-storage supabase-mail dotnet-messaging
 
       - name: Wait for Postgres, Kong+Auth+REST, and the .NET server
         run: |
@@ -141,8 +150,10 @@ jobs:
             rest=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 -H "apikey: $ANON" http://localhost:54321/rest/v1/ 2>/dev/null)
             auth=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 -H "apikey: $ANON" http://localhost:54321/auth/v1/health 2>/dev/null)
             net=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://localhost:5099/health 2>/dev/null)
-            echo "try $i: db=$db rest=$rest auth=$auth dotnet=$net"
-            if [ "$db" = ok ] && [ "$rest" = 200 ] && [ "$auth" = 200 ] && [ "$net" = 200 ]; then
+            files=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 -H "apikey: $ANON" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" http://localhost:54321/storage/v1/bucket 2>/dev/null)
+            mail=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://localhost:54324/api/v1/messages 2>/dev/null)
+            echo "try $i: db=$db rest=$rest auth=$auth dotnet=$net storage=$files mail=$mail"
+            if [ "$db" = ok ] && [ "$rest" = 200 ] && [ "$auth" = 200 ] && [ "$net" = 200 ] && [ "$files" = 200 ] && [ "$mail" = 200 ]; then
               echo "stack ready"; break
             fi
             if [ "$i" = 60 ]; then
@@ -214,7 +225,7 @@ jobs:
 
       - name: Dump stack logs on failure
         if: failure()
-        run: docker compose logs --tail=120 supabase-db supabase-auth supabase-rest supabase-kong dotnet-messaging
+        run: docker compose logs --tail=120 supabase-db supabase-auth supabase-rest supabase-kong supabase-storage supabase-mail dotnet-messaging
 
       - name: Tear down
         if: always()

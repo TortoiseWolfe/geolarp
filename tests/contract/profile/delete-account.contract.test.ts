@@ -10,6 +10,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 // `select('*')` needs the privilege on EVERY column — so a star now fails
 // outright. These are exactly the columns this file already asserts on.
 import { createClient } from '../../helpers/real-supabase';
+import { createConfirmedUser } from '../../helpers/confirmed-user';
 import { TEST_PASSWORD } from '../../helpers/test-password';
 
 describe('Account Deletion Contract', () => {
@@ -21,13 +22,7 @@ describe('Account Deletion Contract', () => {
     supabase = createClient();
     testEmail = `delete-test-${Date.now()}@example.com`;
 
-    // Create test user
-    const { data } = await supabase.auth.signUp({
-      email: testEmail,
-      password: TEST_PASSWORD,
-    });
-
-    testUserId = data.user!.id;
+    testUserId = await createConfirmedUser(testEmail, TEST_PASSWORD);
 
     await supabase.auth.signInWithPassword({
       email: testEmail,
@@ -57,18 +52,17 @@ describe('Account Deletion Contract', () => {
 
   it('should cascade delete audit logs when user deleted', async () => {
     // Create audit log entry
-    await supabase.from('auth_audit_logs').insert({
-      user_id: testUserId,
-      event_type: 'sign_in_success',
-      event_data: { test: true },
+    const { error: logError } = await supabase.rpc('log_auth_event', {
+      p_event_type: 'sign_in_success',
+      p_user_id: testUserId,
+      p_event_data: { test: true },
     });
+    expect(logError).toBeNull();
 
     // Verify audit log exists
     const { data: beforeLogs } = await supabase
       .from('auth_audit_logs')
-      .select(
-        'id, username, display_name, avatar_url, bio, created_at, updated_at'
-      )
+      .select('id, user_id, event_type')
       .eq('user_id', testUserId);
 
     expect(beforeLogs).toBeDefined();
@@ -80,20 +74,21 @@ describe('Account Deletion Contract', () => {
 
   it('should cascade delete payment intents when user deleted', async () => {
     // Create payment intent for user
-    await supabase.from('payment_intents').insert({
-      template_user_id: testUserId,
-      amount: 1000,
-      currency: 'USD',
-      customer_email: testEmail,
-      type: 'one_time',
-    });
+    const { error: intentError } = await supabase
+      .from('payment_intents')
+      .insert({
+        template_user_id: testUserId,
+        amount: 1000,
+        currency: 'usd',
+        customer_email: testEmail,
+        type: 'one_time',
+      });
+    expect(intentError).toBeNull();
 
     // Verify payment intent exists
     const { data: beforePayments } = await supabase
       .from('payment_intents')
-      .select(
-        'id, username, display_name, avatar_url, bio, created_at, updated_at'
-      )
+      .select('id, amount, currency')
       .eq('template_user_id', testUserId);
 
     expect(beforePayments).toBeDefined();

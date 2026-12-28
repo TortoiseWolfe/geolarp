@@ -61,6 +61,8 @@ export const CONFORMANCE_PATHS = [
   'scripts/ci/test-browser-units.sh',
   'vitest.browser-live.config.ts',
   'src/lib/avatar/',
+  // How account settings saves a profile; a contract test runs it for real.
+  'src/lib/profile/',
   'tests/fixtures/test-users.ts',
   'vitest.rls.config.ts',
   'docker-compose.yml',

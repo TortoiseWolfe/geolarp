@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * Integration Test: OAuth Flow (T064)
  *

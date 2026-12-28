@@ -25,7 +25,13 @@ describe('Supabase Auth OAuth Contract', () => {
 
     expect(error).toBeNull();
     expect(data.url).toBeDefined();
-    expect(data.url).toContain('github.com');
+    expect(data.url).toContain('/auth/v1/authorize?provider=github');
+    // The auth server is what sends the browser on to GitHub.
+    const response = await fetch(data.url!, { redirect: 'manual' });
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toContain(
+      'https://github.com/login/oauth/authorize'
+    );
     expect(data.provider).toBe('github');
   });
 
@@ -72,13 +78,15 @@ describe('Supabase Auth OAuth Contract', () => {
   });
 
   it('should reject unsupported OAuth provider', async () => {
-    const { data, error } = await supabase.auth.signInWithOAuth({
+    const { data } = await supabase.auth.signInWithOAuth({
       provider: 'unsupported' as any,
       options: {
         redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL}/auth/callback`,
       },
     });
 
-    expect(error).toBeDefined();
+    // The client only builds the URL; the refusal comes from the auth server.
+    const response = await fetch(data.url!, { redirect: 'manual' });
+    expect(response.status).toBe(400);
   });
 });

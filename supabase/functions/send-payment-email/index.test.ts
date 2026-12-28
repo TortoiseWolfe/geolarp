@@ -44,7 +44,6 @@ function contract(
           {
             SUPABASE_SERVICE_ROLE_KEY: SERVICE_KEY,
             RESEND_API_KEY: 'stub-value',
-            TEST_RESEND_BASE: resendUrl,
           },
           (url) =>
             run(async (body, { auth = true } = {}) => {
@@ -57,7 +56,8 @@ function contract(
                 body: typeof body === 'string' ? body : JSON.stringify(body),
               });
               return { status: res.status, json: await res.json() };
-            }, mail)
+            }, mail),
+          resendUrl
         )
     );
   });

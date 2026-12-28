@@ -9,7 +9,11 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createClient } from '../../helpers/real-supabase';
 import { validateEmail } from '@/lib/auth/email-validator';
 import { validatePassword } from '@/lib/auth/password-validator';
-import { TEST_PASSWORD } from '../../helpers/test-password';
+import {
+  TEST_PASSWORD,
+  STRONG_TEST_PASSWORD,
+} from '../../helpers/test-password';
+import { confirmUser } from '../../helpers/confirmed-user';
 
 describe('Sign-Up Flow Integration', () => {
   let supabase: ReturnType<typeof createClient>;
@@ -21,7 +25,7 @@ describe('Sign-Up Flow Integration', () => {
 
   it('should complete full sign-up flow with valid data', async () => {
     const testEmail = `integration-test-${Date.now()}@example.com`;
-    const testPassword = TEST_PASSWORD;
+    const testPassword = STRONG_TEST_PASSWORD;
     testUsers.push(testEmail);
 
     // Step 1: Validate email and password
@@ -45,7 +49,7 @@ describe('Sign-Up Flow Integration', () => {
     expect(data.user?.id).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
     );
-    expect(data.user?.email_confirmed_at).toBeNull(); // Not verified yet
+    expect(data.user?.email_confirmed_at ?? null).toBeNull(); // Not verified yet
 
     // Step 4: Verify profile auto-created via trigger
     // Note: This requires service role key to query user_profiles table
@@ -94,7 +98,7 @@ describe('Sign-Up Flow Integration', () => {
     });
 
     expect(error).toBeDefined();
-    expect(error?.message).toContain('password');
+    expect(error?.code).toBe('weak_password');
   });
 
   it('should prevent duplicate email registration', async () => {
@@ -110,8 +114,10 @@ describe('Sign-Up Flow Integration', () => {
 
     expect(firstError).toBeNull();
     expect(firstData.user).toBeDefined();
+    await confirmUser(firstData.user!.id);
 
-    // Step 2: Second registration with same email should fail
+    // Step 2: Confirmation is required, so a taken address is not revealed:
+    // no error, no session, and a user with no identity behind it.
     const { data: secondData, error: secondError } = await supabase.auth.signUp(
       {
         email: testEmail,
@@ -119,8 +125,9 @@ describe('Sign-Up Flow Integration', () => {
       }
     );
 
-    expect(secondError).toBeDefined();
-    expect(secondError?.message).toContain('already registered');
+    expect(secondError).toBeNull();
+    expect(secondData.session).toBeNull();
+    expect(secondData.user?.identities).toEqual([]);
   });
 
   it('should send verification email on successful sign-up', async () => {
@@ -139,10 +146,11 @@ describe('Sign-Up Flow Integration', () => {
     // Supabase automatically sends verification email
     // We can't test actual email delivery in integration tests,
     // but no error means the email was queued successfully
-    expect(data.user?.email_confirmed_at).toBeNull(); // Email not verified yet
+    expect(data.user?.email_confirmed_at ?? null).toBeNull(); // Email not verified yet
+    expect(data.user?.confirmation_sent_at).toBeTruthy();
   });
 
-  it('should create session after successful sign-up', async () => {
+  it('should give a session only once the email is confirmed', async () => {
     const testEmail = `session-test-${Date.now()}@example.com`;
     const testPassword = TEST_PASSWORD;
     testUsers.push(testEmail);
@@ -153,9 +161,17 @@ describe('Sign-Up Flow Integration', () => {
     });
 
     expect(error).toBeNull();
-    expect(data.session).toBeDefined();
-    expect(data.session?.access_token).toBeDefined();
-    expect(data.session?.refresh_token).toBeDefined();
-    expect(data.session?.user.id).toBe(data.user?.id);
+    expect(data.session).toBeNull();
+
+    await confirmUser(data.user!.id);
+    const signedIn = await supabase.auth.signInWithPassword({
+      email: testEmail,
+      password: testPassword,
+    });
+
+    expect(signedIn.error).toBeNull();
+    expect(signedIn.data.session?.access_token).toBeDefined();
+    expect(signedIn.data.session?.refresh_token).toBeDefined();
+    expect(signedIn.data.session?.user.id).toBe(data.user?.id);
   });
 });

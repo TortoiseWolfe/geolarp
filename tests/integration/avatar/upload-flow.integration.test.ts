@@ -239,7 +239,7 @@ describe('Avatar Upload Integration Flow', () => {
 
     const uploadResult = await uploadAvatar(croppedBlob);
     expect(uploadResult.error).toBeTruthy();
-    expect(uploadResult.error).toContain('not authenticated');
+    expect(uploadResult.error).toContain('Auth session missing');
     expect(uploadResult.url).toBe('');
 
     URL.revokeObjectURL(imageSrc);

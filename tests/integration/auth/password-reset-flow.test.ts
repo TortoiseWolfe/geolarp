@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * Integration Test: Password Reset Flow (T063)
  *
@@ -7,8 +8,20 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createClient } from '../../helpers/real-supabase';
+import { createConfirmedUser } from '../../helpers/confirmed-user';
 import { validateEmail } from '@/lib/auth/email-validator';
 import { validatePassword } from '@/lib/auth/password-validator';
+import type { UserAttributes } from '@supabase/supabase-js';
+
+// `current_password` is a GoTrue field that auth-js's types do not list; see
+// AccountSettings, which sends it the same way.
+const passwordChange = (
+  password: string,
+  current_password: string
+): UserAttributes & { current_password: string } => ({
+  password,
+  current_password,
+});
 
 describe('Password Reset Flow Integration', () => {
   let supabase: ReturnType<typeof createClient>;
@@ -20,18 +33,7 @@ describe('Password Reset Flow Integration', () => {
   beforeAll(async () => {
     supabase = createClient();
 
-    // Create test user
-    const { data, error } = await supabase.auth.signUp({
-      email: testEmail,
-      password: initialPassword,
-    });
-
-    if (error) throw error;
-    if (!data.user) throw new Error('Failed to create test user');
-    userId = data.user.id;
-
-    // Sign out to test password reset
-    await supabase.auth.signOut();
+    userId = await createConfirmedUser(testEmail, initialPassword);
   });
 
   afterAll(async () => {
@@ -109,9 +111,9 @@ describe('Password Reset Flow Integration', () => {
     expect(passwordValidation.valid).toBe(true);
 
     // Step 3: Update password
-    const { data, error } = await supabase.auth.updateUser({
-      password: newPassword,
-    });
+    const { data, error } = await supabase.auth.updateUser(
+      passwordChange(newPassword, initialPassword)
+    );
 
     expect(error).toBeNull();
     expect(data.user).toBeDefined();
@@ -137,9 +139,9 @@ describe('Password Reset Flow Integration', () => {
     });
 
     // Try to update to same password
-    const { error } = await supabase.auth.updateUser({
-      password: newPassword,
-    });
+    const { error } = await supabase.auth.updateUser(
+      passwordChange(newPassword, newPassword)
+    );
 
     // Supabase may or may not reject same password - check implementation
     // This test documents the behavior

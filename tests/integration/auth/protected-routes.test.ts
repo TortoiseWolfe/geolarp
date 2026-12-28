@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * Integration Test: Protected Routes (T065)
  *
@@ -7,6 +8,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createClient } from '../../helpers/real-supabase';
+import { createConfirmedUser } from '../../helpers/confirmed-user';
 import { TEST_PASSWORD } from '../../helpers/test-password';
 
 describe('Protected Routes Integration', () => {
@@ -18,15 +20,11 @@ describe('Protected Routes Integration', () => {
   beforeAll(async () => {
     supabase = createClient();
 
-    // Create test user
-    const { data, error } = await supabase.auth.signUp({
+    userId = await createConfirmedUser(testEmail, testPassword);
+    await supabase.auth.signInWithPassword({
       email: testEmail,
       password: testPassword,
     });
-
-    if (error) throw error;
-    if (!data.user) throw new Error('Failed to create test user');
-    userId = data.user.id;
   });
 
   afterAll(async () => {
@@ -81,6 +79,9 @@ describe('Protected Routes Integration', () => {
     expect(initialSession.session).toBeDefined();
 
     const initialAccessToken = initialSession.session?.access_token;
+
+    // A token is stamped to the second: one refreshed in the same second is identical.
+    await new Promise((resolve) => setTimeout(resolve, 1100));
 
     // Refresh session
     const { data: refreshedSession, error } =

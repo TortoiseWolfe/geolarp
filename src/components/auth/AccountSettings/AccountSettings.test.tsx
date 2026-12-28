@@ -7,9 +7,7 @@ const {
   mockRefetch,
   mockRefreshSession,
   mockFrom,
-  mockUpsert,
-  mockUpsertSelect,
-  mockUpsertSingle,
+  mockSaveProfile,
   mockProfileSelect,
   mockUsernameEq,
   mockUsernameNeq,
@@ -21,9 +19,7 @@ const {
   mockRefetch: vi.fn(),
   mockRefreshSession: vi.fn(),
   mockFrom: vi.fn(),
-  mockUpsert: vi.fn(),
-  mockUpsertSelect: vi.fn(),
-  mockUpsertSingle: vi.fn(),
+  mockSaveProfile: vi.fn(),
   mockProfileSelect: vi.fn(),
   mockUsernameEq: vi.fn(),
   mockUsernameNeq: vi.fn(),
@@ -54,6 +50,12 @@ vi.mock('@/hooks/useUserProfile', () => ({
     error: null,
     refetch: mockRefetch,
   }),
+}));
+
+// The save itself runs against a real database in
+// tests/contract/profile/update-profile.contract.test.ts.
+vi.mock('@/lib/profile/save-profile', () => ({
+  saveProfile: mockSaveProfile,
 }));
 
 // Mock AuthContext
@@ -101,7 +103,7 @@ describe('AccountSettings', () => {
     mockUsernameEq.mockReturnValue({ neq: mockUsernameNeq });
     mockProfileSelect.mockReturnValue({ eq: mockUsernameEq });
 
-    mockUpsertSingle.mockResolvedValue({
+    mockSaveProfile.mockResolvedValue({
       data: {
         id: 'test-user-id',
         username: 'existing_user',
@@ -110,10 +112,7 @@ describe('AccountSettings', () => {
       },
       error: null,
     });
-    mockUpsertSelect.mockReturnValue({ single: mockUpsertSingle });
-    mockUpsert.mockReturnValue({ select: mockUpsertSelect });
     mockFrom.mockReturnValue({
-      upsert: mockUpsert,
       select: mockProfileSelect,
     });
   });
@@ -163,14 +162,14 @@ describe('AccountSettings', () => {
     await waitFor(() => {
       expect(mockUsernameEq).toHaveBeenCalledWith('username', 'testuser-b');
       expect(mockUsernameNeq).toHaveBeenCalledWith('id', 'test-user-id');
-      expect(mockUpsert).toHaveBeenCalledWith(
+      expect(mockSaveProfile).toHaveBeenCalledWith(
+        expect.anything(),
+        'test-user-id',
         {
-          id: 'test-user-id',
           username: 'testuser-b',
           display_name: 'Test User',
           bio: 'Test bio',
-        },
-        { onConflict: 'id' }
+        }
       );
     });
   });
@@ -185,14 +184,14 @@ describe('AccountSettings', () => {
 
     await waitFor(() => {
       expect(mockUsernameEq).toHaveBeenCalledWith('username', 'new-user');
-      expect(mockUpsert).toHaveBeenCalledWith(
+      expect(mockSaveProfile).toHaveBeenCalledWith(
+        expect.anything(),
+        'test-user-id',
         {
-          id: 'test-user-id',
           username: 'new-user',
           display_name: 'Test User',
           bio: 'Test bio',
-        },
-        { onConflict: 'id' }
+        }
       );
     });
   });
@@ -209,7 +208,7 @@ describe('AccountSettings', () => {
         'Username can only contain letters, numbers, underscores, and hyphens'
       )
     ).toBeInTheDocument();
-    expect(mockUpsert).not.toHaveBeenCalled();
+    expect(mockSaveProfile).not.toHaveBeenCalled();
   });
 
   it('blocks an unavailable username before writing a profile', async () => {
@@ -226,7 +225,7 @@ describe('AccountSettings', () => {
     expect(
       await screen.findByText('This username is already taken')
     ).toBeInTheDocument();
-    expect(mockUpsert).not.toHaveBeenCalled();
+    expect(mockSaveProfile).not.toHaveBeenCalled();
   });
 
   it('saves a blank username as null without checking availability', async () => {
@@ -238,21 +237,21 @@ describe('AccountSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: /update profile/i }));
 
     await waitFor(() => {
-      expect(mockUpsert).toHaveBeenCalledWith(
+      expect(mockSaveProfile).toHaveBeenCalledWith(
+        expect.anything(),
+        'test-user-id',
         {
-          id: 'test-user-id',
           username: null,
           display_name: 'Test User',
           bio: 'Test bio',
-        },
-        { onConflict: 'id' }
+        }
       );
     });
     expect(mockUsernameEq).not.toHaveBeenCalled();
   });
 
   it('handles a duplicate-username write race', async () => {
-    mockUpsertSingle.mockResolvedValue({
+    mockSaveProfile.mockResolvedValue({
       data: null,
       error: { code: '23505', message: 'duplicate key value' },
     });
@@ -264,14 +263,14 @@ describe('AccountSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: /update profile/i }));
 
     await waitFor(() => {
-      expect(mockUpsert).toHaveBeenCalledWith(
+      expect(mockSaveProfile).toHaveBeenCalledWith(
+        expect.anything(),
+        'test-user-id',
         {
-          id: 'test-user-id',
           username: 'available-name',
           display_name: 'Test User',
           bio: 'Test bio',
-        },
-        { onConflict: 'id' }
+        }
       );
     });
     expect(
