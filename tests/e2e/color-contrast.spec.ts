@@ -413,6 +413,14 @@ test.describe('WCAG AAA, derived from color-contrast (#43)', () => {
           ).toBeVisible();
         }
 
+        // Leaflet puts `mix-blend-mode: plus-lighter` on every loaded tile and
+        // axe has no such blend mode: with text on an opaque box over a tile,
+        // the whole rule throws and measures nothing. That made /map fail
+        // whenever its tiles arrived in time. Tiles carry no text to measure.
+        await page.addStyleTag({
+          content: '.leaflet-tile { visibility: hidden !important; }',
+        });
+
         const results = await runAxeContrast(page);
 
         // EVERY node axe measured, from all three groups — because with the
@@ -434,7 +442,9 @@ test.describe('WCAG AAA, derived from color-contrast (#43)', () => {
             (n) => n.any?.[0]?.data?.expectedContrastRatio !== undefined
           ),
           `${path} [${theme}]: axe measured ${allNodes.length} node(s) and not ` +
-            `one carried expectedContrastRatio. That is the signature of ` +
+            `one carried expectedContrastRatio. An error from the rule itself: ` +
+            `${results.incomplete.map((r) => (r as { message?: string }).message).join(' ')}. ` +
+            `Without one, that is the signature of ` +
             `'color-contrast-enhanced', which is inert in axe-core 4.10.2 ` +
             `(#43) — this suite must run 'color-contrast' and derive AAA from ` +
             `its numbers.`
