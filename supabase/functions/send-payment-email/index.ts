@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import {
+  isEmailType,
   getEmailSubject,
   getEmailHtml,
   getEmailText,
@@ -80,6 +81,13 @@ serve(async (req) => {
         status: 400,
         headers: { 'Content-Type': 'application/json' },
       });
+    }
+
+    if (!isEmailType(type)) {
+      return new Response(
+        JSON.stringify({ error: `Unsupported email type: ${type}` }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }
+      );
     }
 
     const subject = getEmailSubject(type);

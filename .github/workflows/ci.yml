@@ -108,6 +108,10 @@ jobs:
       - name: Check test coverage
         run: pnpm test:coverage
 
+      # #196: canvas and image decoding, which jsdom does not do.
+      - name: Run the tests that need a real browser
+        run: scripts/ci/test-browser-units.sh
+
       - name: Build application
         run: pnpm build
 

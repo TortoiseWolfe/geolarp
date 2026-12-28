@@ -7,6 +7,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createClient } from '../../helpers/real-supabase';
 import { TEST_EMAIL, TEST_PASSWORD } from '../../fixtures/test-user';
+import { saveProfile } from '@/lib/profile/save-profile';
 
 describe('User Profile UPDATE Contract', () => {
   let supabase: ReturnType<typeof createClient>;
@@ -35,7 +36,7 @@ describe('User Profile UPDATE Contract', () => {
       .from('user_profiles')
       .update({ username: newUsername })
       .eq('id', testUserId)
-      .select()
+      .select('id, username, display_name, bio')
       .single();
 
     expect(error).toBeNull();
@@ -49,7 +50,7 @@ describe('User Profile UPDATE Contract', () => {
       .from('user_profiles')
       .update({ display_name: newDisplayName })
       .eq('id', testUserId)
-      .select()
+      .select('id, username, display_name, bio')
       .single();
 
     expect(error).toBeNull();
@@ -63,11 +64,24 @@ describe('User Profile UPDATE Contract', () => {
       .from('user_profiles')
       .update({ bio: newBio })
       .eq('id', testUserId)
-      .select()
+      .select('id, username, display_name, bio')
       .single();
 
     expect(error).toBeNull();
     expect(data?.bio).toBe(newBio);
+  });
+
+  it('should save a profile the way account settings does', async () => {
+    const fields = {
+      username: `saved_${Date.now()}`,
+      display_name: 'Saved User',
+      bio: 'Saved from account settings',
+    };
+
+    const { data, error } = await saveProfile(supabase, testUserId, fields);
+
+    expect(error).toBeNull();
+    expect(data).toEqual({ id: testUserId, ...fields });
   });
 
   it('should reject username shorter than 3 chars', async () => {

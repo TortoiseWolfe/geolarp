@@ -62,21 +62,21 @@ describe('Admin Access Contract Tests', () => {
     expect(data).toEqual({});
   });
 
-  it('non-admin gets empty result from admin_payment_analytics', async () => {
+  it('non-admin gets empty result from admin_payment_trends', async () => {
     const supabase = createClient(supabaseUrl, supabaseKey);
     await supabase.auth.signInWithPassword({
       email: process.env.TEST_USER_PRIMARY_EMAIL || 'test@example.com',
       password: process.env.TEST_USER_PRIMARY_PASSWORD || TEST_PASSWORD,
     });
-    const { data, error } = await supabase.rpc('admin_payment_analytics', {
-      p_from: '2025-01-01T00:00:00Z',
-      p_to: '2025-12-31T23:59:59Z',
+    const { data, error } = await supabase.rpc('admin_payment_trends', {
+      p_start: '2025-01-01T00:00:00Z',
+      p_end: '2025-12-31T23:59:59Z',
     });
     expect(error).toBeNull();
     expect(data).toEqual({});
   });
 
-  it('admin_payment_analytics accepts null range (defaults to 30 days)', async () => {
+  it('admin_payment_trends accepts an omitted range', async () => {
     const supabase = createClient(supabaseUrl, supabaseKey);
     await supabase.auth.signInWithPassword({
       email: process.env.TEST_USER_PRIMARY_EMAIL || 'test@example.com',
@@ -84,43 +84,37 @@ describe('Admin Access Contract Tests', () => {
     });
     // Non-admin still gets {} but this verifies the function signature
     // tolerates NULL params without raising a Postgres error.
-    const { data, error } = await supabase.rpc('admin_payment_analytics', {
-      p_from: null,
-      p_to: null,
-    });
+    const { data, error } = await supabase.rpc('admin_payment_trends');
     expect(error).toBeNull();
     expect(data).toEqual({});
   });
 
-  it('non-admin gets empty result from admin_audit_analytics', async () => {
+  it('non-admin gets empty result from admin_audit_trends', async () => {
     const supabase = createClient(supabaseUrl, supabaseKey);
     await supabase.auth.signInWithPassword({
       email: process.env.TEST_USER_PRIMARY_EMAIL || 'test@example.com',
       password: process.env.TEST_USER_PRIMARY_PASSWORD || TEST_PASSWORD,
     });
-    const { data, error } = await supabase.rpc('admin_audit_analytics', {
-      p_from: '2025-01-01T00:00:00Z',
-      p_to: '2025-12-31T23:59:59Z',
+    const { data, error } = await supabase.rpc('admin_audit_trends', {
+      p_start: '2025-01-01T00:00:00Z',
+      p_end: '2025-12-31T23:59:59Z',
     });
     expect(error).toBeNull();
     expect(data).toEqual({});
   });
 
-  it('admin_audit_analytics accepts null range (defaults to 30 days)', async () => {
+  it('admin_audit_trends accepts an omitted range', async () => {
     const supabase = createClient(supabaseUrl, supabaseKey);
     await supabase.auth.signInWithPassword({
       email: process.env.TEST_USER_PRIMARY_EMAIL || 'test@example.com',
       password: process.env.TEST_USER_PRIMARY_PASSWORD || TEST_PASSWORD,
     });
-    const { data, error } = await supabase.rpc('admin_audit_analytics', {
-      p_from: null,
-      p_to: null,
-    });
+    const { data, error } = await supabase.rpc('admin_audit_trends');
     expect(error).toBeNull();
     expect(data).toEqual({});
   });
 
-  it('non-admin gets empty result from admin_user_list', async () => {
+  it('non-admin gets empty result from admin_list_users', async () => {
     const supabase = createClient(supabaseUrl, supabaseKey);
     await supabase.auth.signInWithPassword({
       email: process.env.TEST_USER_PRIMARY_EMAIL || 'test@example.com',
@@ -128,7 +122,7 @@ describe('Admin Access Contract Tests', () => {
     });
     // Empty search + default limit. {} is the non-admin sentinel; an admin
     // would get a JSON array here.
-    const { data, error } = await supabase.rpc('admin_user_list', {
+    const { data, error } = await supabase.rpc('admin_list_users', {
       p_search: '',
       p_limit: 50,
     });
@@ -136,7 +130,7 @@ describe('Admin Access Contract Tests', () => {
     expect(data).toEqual({});
   });
 
-  it('admin_user_list accepts search substring without error', async () => {
+  it('admin_list_users accepts search substring without error', async () => {
     const supabase = createClient(supabaseUrl, supabaseKey);
     await supabase.auth.signInWithPassword({
       email: process.env.TEST_USER_PRIMARY_EMAIL || 'test@example.com',
@@ -145,7 +139,7 @@ describe('Admin Access Contract Tests', () => {
     // Verifies the ILIKE '%...%' concat tolerates a real string — the JWT
     // guard short-circuits before the query runs, so this is a
     // signature-acceptance check not a result check.
-    const { data, error } = await supabase.rpc('admin_user_list', {
+    const { data, error } = await supabase.rpc('admin_list_users', {
       p_search: 'alice',
       p_limit: 10,
     });
@@ -153,21 +147,21 @@ describe('Admin Access Contract Tests', () => {
     expect(data).toEqual({});
   });
 
-  it('non-admin gets empty result from admin_messaging_analytics', async () => {
+  it('non-admin gets empty result from admin_messaging_trends', async () => {
     const supabase = createClient(supabaseUrl, supabaseKey);
     await supabase.auth.signInWithPassword({
       email: process.env.TEST_USER_PRIMARY_EMAIL || 'test@example.com',
       password: process.env.TEST_USER_PRIMARY_PASSWORD || TEST_PASSWORD,
     });
-    const { data, error } = await supabase.rpc('admin_messaging_analytics', {
-      p_from: '2025-01-01T00:00:00Z',
-      p_to: '2025-12-31T23:59:59Z',
+    const { data, error } = await supabase.rpc('admin_messaging_trends', {
+      p_start: '2025-01-01T00:00:00Z',
+      p_end: '2025-12-31T23:59:59Z',
     });
     expect(error).toBeNull();
     expect(data).toEqual({});
   });
 
-  it('admin_messaging_analytics accepts null range (defaults to 30 days)', async () => {
+  it('admin_messaging_trends accepts an omitted range', async () => {
     const supabase = createClient(supabaseUrl, supabaseKey);
     await supabase.auth.signInWithPassword({
       email: process.env.TEST_USER_PRIMARY_EMAIL || 'test@example.com',
@@ -176,10 +170,7 @@ describe('Admin Access Contract Tests', () => {
     // JWT guard returns {} before the FULL OUTER JOIN runs, so this proves
     // Postgres accepts the signature with NULLs — not that the join is sound.
     // Admin-positive shape tests below cover the post-guard path.
-    const { data, error } = await supabase.rpc('admin_messaging_analytics', {
-      p_from: null,
-      p_to: null,
-    });
+    const { data, error } = await supabase.rpc('admin_messaging_trends');
     expect(error).toBeNull();
     expect(data).toEqual({});
   });
@@ -212,7 +203,9 @@ describe('Admin RPC Shape Contract — admin caller', () => {
     admin = createClient(supabaseUrl, supabaseKey);
     const { error } = await admin.auth.signInWithPassword({
       email: process.env.SEED_ADMIN_EMAIL || 'admin@geolarp.com',
-      password: process.env.SEED_ADMIN_PASSWORD || (process.env.SEED_ADMIN_PASSWORD ?? ''),
+      password:
+        process.env.SEED_ADMIN_PASSWORD ||
+        (process.env.SEED_ADMIN_PASSWORD ?? ''),
     });
     if (error) {
       throw new Error(
@@ -226,16 +219,18 @@ describe('Admin RPC Shape Contract — admin caller', () => {
   // expects — is a plain object with string keys and number values. An
   // array satisfies `typeof x === 'object'` and has `.length`, so we need
   // all three checks to distinguish {stripe: 2500} from [{provider, total}].
-  const expectRecordStringNumber = (
-    actual: unknown,
-    label: string
-  ): void => {
-    expect(actual, `${label} must be a plain object, not array`).not.toBeInstanceOf(Array);
+  const expectRecordStringNumber = (actual: unknown, label: string): void => {
+    expect(
+      actual,
+      `${label} must be a plain object, not array`
+    ).not.toBeInstanceOf(Array);
     expect(typeof actual, `${label} must be an object`).toBe('object');
     expect(actual, `${label} must not be null`).not.toBeNull();
     for (const [k, v] of Object.entries(actual as object)) {
       expect(typeof k).toBe('string');
-      expect(typeof v, `${label}[${k}] must be a number, got ${typeof v}`).toBe('number');
+      expect(typeof v, `${label}[${k}] must be a number, got ${typeof v}`).toBe(
+        'number'
+      );
     }
   };
 
@@ -250,10 +245,7 @@ describe('Admin RPC Shape Contract — admin caller', () => {
     // json_object_agg(provider, total) produces the Record shape directly.
     const { data, error } = await admin.rpc('admin_payment_stats');
     expect(error).toBeNull();
-    expectRecordStringNumber(
-      data.revenue_by_provider,
-      'revenue_by_provider'
-    );
+    expectRecordStringNumber(data.revenue_by_provider, 'revenue_by_provider');
   });
 
   it('admin_auth_stats.top_failed_logins entries have .attempts, not .fail_count', async () => {
@@ -313,8 +305,8 @@ describe('Admin RPC Shape Contract — admin caller', () => {
     // is the one admins actually look at first, so it gets its own
     // assertion rather than trusting composition.
     const { data, error } = await admin.rpc('admin_overview', {
-      p_from: null,
-      p_to: null,
+      p_start: null,
+      p_end: null,
     });
     expect(error).toBeNull();
     expectRecordStringNumber(
@@ -395,125 +387,102 @@ describe('Admin RPC Shape Contract — admin caller', () => {
     );
   });
 
-  it('admin_payment_analytics shape matches PaymentAnalytics', async () => {
-    const { data } = await admin.rpc('admin_payment_analytics', {
-      p_from: null,
-      p_to: null,
-    });
-    expect(Object.keys(data).sort()).toEqual(
-      ['window', 'daily_volume', 'provider_breakdown', 'refund_trend'].sort()
-    );
-    expect(data.window).toHaveProperty('from');
-    expect(data.window).toHaveProperty('to');
-    // Element shapes — the seed gives us at least one row for each, so
-    // we can check field names. If the seed ever stops producing rows
-    // these silently become no-ops; the top-level key check still holds.
-    for (const row of data.daily_volume) {
-      expect(Object.keys(row).sort()).toEqual(
-        ['day', 'provider', 'status', 'txn_count', 'revenue_cents'].sort()
-      );
+  // The app sends no range unless the reader picks one, so neither do these.
+  // Every series is dense over the default seven days, so it is never empty.
+  const expectKeys = (row: object, keys: string[]): void => {
+    expect(Object.keys(row).sort()).toEqual([...keys].sort());
+  };
+
+  it('admin_payment_trends shape matches AdminPaymentTrends', async () => {
+    const { data, error } = await admin.rpc('admin_payment_trends');
+    expect(error).toBeNull();
+    expectKeys(data, [
+      'range',
+      'totals',
+      'refund_rate',
+      'provider_breakdown',
+      'daily_series',
+    ]);
+    expectKeys(data.range, ['start', 'end']);
+    expectKeys(data.totals, [
+      'succeeded',
+      'failed',
+      'refunded',
+      'revenue_cents',
+    ]);
+    expect(data.daily_series.length).toBeGreaterThan(0);
+    for (const row of data.daily_series) {
+      expectKeys(row, ['day', 'succeeded', 'failed', 'revenue_cents']);
     }
     for (const row of data.provider_breakdown) {
-      expect(Object.keys(row).sort()).toEqual(
-        [
-          'provider',
-          'succeeded',
-          'failed',
-          'refunded',
-          'pending',
-          'revenue_cents',
-          'refund_rate_pct',
-        ].sort()
-      );
-    }
-    for (const row of data.refund_trend) {
-      expect(Object.keys(row).sort()).toEqual(
-        ['day', 'refunded', 'completed', 'refund_rate_pct'].sort()
-      );
+      expectKeys(row, [
+        'provider',
+        'succeeded',
+        'failed',
+        'refunded',
+        'revenue_cents',
+      ]);
     }
   });
 
-  it('admin_audit_analytics shape matches AuditAnalytics', async () => {
-    const { data } = await admin.rpc('admin_audit_analytics', {
-      p_from: null,
-      p_to: null,
-    });
-    expect(Object.keys(data).sort()).toEqual(
-      ['window', 'daily_activity', 'event_breakdown', 'ip_bursts'].sort()
-    );
-    for (const row of data.daily_activity) {
-      expect(Object.keys(row).sort()).toEqual(
-        ['day', 'ok', 'failed', 'total', 'failure_rate_pct'].sort()
-      );
+  it('admin_audit_trends shape matches AdminAuditTrends', async () => {
+    const { data, error } = await admin.rpc('admin_audit_trends');
+    expect(error).toBeNull();
+    expectKeys(data, ['range', 'totals', 'bursts', 'daily_series']);
+    expectKeys(data.totals, ['sign_in_failed', 'sign_in_success', 'bursts']);
+    expect(data.daily_series.length).toBeGreaterThan(0);
+    for (const row of data.daily_series) {
+      expectKeys(row, ['day', 'failed', 'succeeded']);
     }
-    for (const row of data.event_breakdown) {
-      expect(Object.keys(row).sort()).toEqual(
-        ['event_type', 'ok', 'failed', 'total'].sort()
-      );
-    }
-    // ip_bursts is empty under the default seed (no >10 events/IP/10min
-    // window). Shape verified by reading the SQL: json_build_object in the
-    // ip_bursts CTE uses exactly {ip_address, bucket_start, event_count,
-    // failed_sign_ins, distinct_users}. An admin seeding a burst would
-    // exercise this loop.
-    for (const row of data.ip_bursts) {
-      expect(Object.keys(row).sort()).toEqual(
-        [
-          'ip_address',
-          'bucket_start',
-          'event_count',
-          'failed_sign_ins',
-          'distinct_users',
-        ].sort()
-      );
+    for (const row of data.bursts) {
+      expectKeys(row, [
+        'ip_address',
+        'first_seen',
+        'last_seen',
+        'attempts',
+        'distinct_users',
+      ]);
     }
   });
 
-  it('admin_messaging_analytics shape matches MessagingAnalytics', async () => {
-    const { data } = await admin.rpc('admin_messaging_analytics', {
-      p_from: null,
-      p_to: null,
-    });
-    expect(Object.keys(data).sort()).toEqual(
-      ['window', 'conversation_counts', 'daily_volume', 'top_senders'].sort()
-    );
-    expect(Object.keys(data.conversation_counts).sort()).toEqual(
-      ['total', 'created_in_window', 'active_in_window'].sort()
-    );
-    for (const row of data.daily_volume) {
-      expect(Object.keys(row).sort()).toEqual(
-        ['day', 'messages', 'new_conversations'].sort()
-      );
+  it('admin_messaging_trends shape matches AdminMessagingTrends', async () => {
+    const { data, error } = await admin.rpc('admin_messaging_trends');
+    expect(error).toBeNull();
+    expectKeys(data, ['range', 'totals', 'daily_series', 'top_senders']);
+    expectKeys(data.totals, [
+      'messages',
+      'conversations_created',
+      'active_senders',
+    ]);
+    expect(data.daily_series.length).toBeGreaterThan(0);
+    for (const row of data.daily_series) {
+      expectKeys(row, ['day', 'messages', 'conversations_created']);
     }
     for (const row of data.top_senders) {
-      expect(Object.keys(row).sort()).toEqual(
-        ['sender_id', 'username', 'message_count', 'conversation_count'].sort()
-      );
+      expectKeys(row, ['user_id', 'username', 'display_name', 'messages']);
     }
   });
 
-  it('admin_user_list rows match AdminUserRow', async () => {
-    // The two optional fields (last_sign_in_at, days_since_sign_in) are
-    // emitted as null, not omitted — row_to_json doesn't drop null columns.
-    // So the key set is stable regardless of whether a user has signed in.
-    const { data } = await admin.rpc('admin_user_list', {
-      p_search: '',
+  it('admin_list_users rows match AdminUserRow', async () => {
+    // row_to_json keeps null columns, so the key set does not depend on
+    // whether a user has ever signed in.
+    const { data, error } = await admin.rpc('admin_list_users', {
+      p_search: null,
       p_limit: 10,
     });
-    expect(data).toBeInstanceOf(Array);
-    expect(data.length).toBeGreaterThan(0); // seed guarantees ≥1 user
-    for (const row of data) {
-      expect(Object.keys(row).sort()).toEqual(
-        [
-          'id',
-          'username',
-          'display_name',
-          'created_at',
-          'welcome_message_sent',
-          'last_sign_in_at',
-          'days_since_sign_in',
-        ].sort()
-      );
+    expect(error).toBeNull();
+    expectKeys(data, ['total', 'users']);
+    expect(data.users.length).toBeGreaterThan(0); // the seed adds non-admins
+    for (const row of data.users) {
+      expectKeys(row, [
+        'id',
+        'username',
+        'display_name',
+        'created_at',
+        'welcome_message_sent',
+        'last_sign_in_at',
+        'activity',
+      ]);
     }
   });
 });

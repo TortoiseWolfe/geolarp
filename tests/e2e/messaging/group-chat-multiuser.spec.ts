@@ -278,7 +278,8 @@ test.describe('Group Chat E2E', () => {
         await handleReAuthModal(viewer.page, DEFAULT_TEST_PASSWORD).catch(
           () => {}
         );
-        if (/\/messages\?conversation=/.test(viewer.page.url())) {
+        // The static export adds a trailing slash: /messages/?conversation=
+        if (/\/messages\/?\?conversation=/.test(viewer.page.url())) {
           navigated = true;
           break;
         }
@@ -290,16 +291,7 @@ test.describe('Group Chat E2E', () => {
         }
         await viewer.page.waitForTimeout(1000);
       }
-      // If creation neither errored NOR navigated in 90s, the throwaway-user
-      // Argon2/ECDH key distribution was just too slow on this runner — skip
-      // rather than flake-fail. The encrypt/decrypt LOGIC is covered by the
-      // message-service unit tests; this spec guards the "group is reachable,
-      // no 'not yet implemented' throw, message round-trips" flow when the
-      // environment is fast enough to create the group.
-      test.skip(
-        !navigated,
-        'group creation did not complete within 90s on this runner (slow Argon2/ECDH)'
-      );
+      expect(navigated, 'the new group did not open within 90 s').toBe(true);
 
       await handleReAuthModal(viewer.page, DEFAULT_TEST_PASSWORD).catch(
         () => {}

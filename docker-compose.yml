@@ -304,6 +304,16 @@ services:
       # sends a REAL confirmation email into supabase-mail (Mailpit) that the test
       # reads + clicks — exercising the mailer path that broke undetected in #287.
       GOTRUE_MAILER_AUTOCONFIRM: ${GOTRUE_MAILER_AUTOCONFIRM:-true}
+      # GoTrue's own defaults. `conformance.yml` raises them: its tests ask for
+      # more mail, closer together, than one person would.
+      GOTRUE_SMTP_MAX_FREQUENCY: ${GOTRUE_SMTP_MAX_FREQUENCY:-1m}
+      GOTRUE_RATE_LIMIT_EMAIL_SENT: ${GOTRUE_RATE_LIMIT_EMAIL_SENT:-30}
+      # Off unless asked for. `conformance.yml` turns it on with a made-up client
+      # to check the redirect to GitHub; no sign-in ever completes.
+      GOTRUE_EXTERNAL_GITHUB_ENABLED: ${GOTRUE_EXTERNAL_GITHUB_ENABLED:-false}
+      GOTRUE_EXTERNAL_GITHUB_CLIENT_ID: ${GOTRUE_EXTERNAL_GITHUB_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_GITHUB_SECRET: ${GOTRUE_EXTERNAL_GITHUB_SECRET:-}
+      GOTRUE_EXTERNAL_GITHUB_REDIRECT_URI: http://localhost:54321/auth/v1/callback
       # GoTrue builds email links as {API_EXTERNAL_URL}{URLPATH}. API_EXTERNAL_URL
       # points at Kong (54321), which only routes /auth/v1/* — so the paths MUST be
       # prefixed /auth/v1, else the emailed link 404s at Kong. GoTrue's default is a
@@ -338,7 +348,9 @@ services:
       GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD: ${GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD:-true}
       GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_REAUTHENTICATION: ${GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_REAUTHENTICATION:-true}
       GOTRUE_EXTERNAL_PHONE_ENABLED: 'false'
-      GOTRUE_SMS_AUTOCONFIRM: 'true'
+      # With either auto-confirm on, gotrue answers a duplicate sign-up with an
+      # error. Production has both off, so `conformance.yml` turns this off too.
+      GOTRUE_SMS_AUTOCONFIRM: ${GOTRUE_SMS_AUTOCONFIRM:-true}
     healthcheck:
       test:
         [

@@ -1,0 +1,5 @@
+# Reviewed false positives only, one finding per line, each with its reason.
+
+# conformance.yml gives the throwaway CI stack a GitHub provider whose client
+# secret is the made-up word "conformance-only". No GitHub app has it (#196).
+.github/workflows/conformance.yml:secret-check:a178fcddc70c57a7

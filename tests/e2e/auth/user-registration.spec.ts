@@ -12,7 +12,12 @@ import {
   dismissCookieBanner,
   DEFAULT_TEST_PASSWORD,
   signOutViaDropdown,
+  performSignIn,
+  getAdminClient,
+  getUserByEmail,
+  deleteTestUserByEmail,
 } from '../utils/test-user-factory';
+import { skipIfBackendCaptchaProtected } from '../utils/captcha-guard';
 
 /**
  * Generate a test email for registration tests.
@@ -33,19 +38,25 @@ function generateRegistrationEmail(prefix: string): string {
   return `reg-${prefix}-${timestamp}-${random}@${domain}`;
 }
 
-test.describe('User Registration E2E', () => {
-  const testEmail = generateRegistrationEmail('main');
-  const testPassword = DEFAULT_TEST_PASSWORD;
+test.describe('User Registration journey', () => {
+  // A new visitor: signing up and out here must not touch a shared session
+  test.use({ storageState: { cookies: [], origins: [] } });
 
-  test.beforeEach(async ({ page }) => {
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await dismissCookieBanner(page);
+  const testEmail = generateRegistrationEmail('journey');
+
+  test.afterAll(async () => {
+    await deleteTestUserByEmail(testEmail);
   });
 
-  // Skip: Requires real Supabase user creation - run with proper env setup
-  test.skip('should complete full registration flow from sign-up to protected access', async ({
+  test('should complete full registration flow from sign-up to protected access', async ({
     page,
   }) => {
+    await skipIfBackendCaptchaProtected(
+      'the full sign-up journey, through the real sign-up form'
+    );
+    const admin = getAdminClient();
+    expect(admin, 'SUPABASE_SERVICE_ROLE_KEY is required').not.toBeNull();
+
     // Step 1: Navigate to sign-up page
     await page.goto('/sign-up', { waitUntil: 'domcontentloaded' });
     await expect(page).toHaveURL(/\/sign-up\/?$/);
@@ -56,8 +67,10 @@ test.describe('User Registration E2E', () => {
     // Step 2: Fill sign-up form
     await dismissCookieBanner(page);
     await page.getByLabel('Email').fill(testEmail);
-    await page.getByLabel('Password', { exact: true }).fill(testPassword);
-    await page.getByLabel('Confirm Password').fill(testPassword);
+    await page
+      .getByLabel('Password', { exact: true })
+      .fill(DEFAULT_TEST_PASSWORD);
+    await page.getByLabel('Confirm Password').fill(DEFAULT_TEST_PASSWORD);
 
     // Step 3: Check Remember Me (optional)
     await page.getByLabel('Remember Me').check();
@@ -65,23 +78,33 @@ test.describe('User Registration E2E', () => {
     // Step 4: Submit sign-up form
     await page.getByRole('button', { name: 'Sign Up' }).click();
 
-    // Step 5: Verify redirected to verify-email or profile
-    // Note: In development, email verification might be disabled
-    await page.waitForURL(/\/(verify-email|profile)/);
+    // Step 5: Sign-up lands on the verify-email notice
+    await page.waitForURL(/\/verify-email/, { timeout: 30000 });
+    await expect(page.getByText(/check your inbox/i)).toBeVisible();
 
-    // Step 6: If on verify-email page, check for verification notice
-    if (page.url().includes('verify-email')) {
-      await expect(page.getByText(/check your inbox/i)).toBeVisible();
+    // Step 6: Verify the email. The admin API stands in for the emailed link.
+    const created = await getUserByEmail(testEmail);
+    expect(created, 'sign-up created no account').not.toBeNull();
+    const { error } = await admin!.auth.admin.updateUserById(created!.id, {
+      email_confirm: true,
+    });
+    expect(error).toBeNull();
 
-      // In real scenario, user would click link in email
-      // For E2E test, we can skip to profile if email verification is disabled
-    }
+    // Then sign in as the verified user
+    await page.goto('/sign-in', { waitUntil: 'domcontentloaded' });
+    expect(await performSignIn(page, testEmail, DEFAULT_TEST_PASSWORD)).toEqual(
+      { success: true }
+    );
 
     // Step 7: Navigate to profile (protected route)
     await page.goto('/profile', { waitUntil: 'domcontentloaded' });
 
     // Step 8: Verify user is authenticated and can access profile
-    await expect(page.getByText(testEmail)).toBeVisible();
+    // Scoped to the page: the account menu also holds the address, hidden until
+    // opened, and it comes first in the document.
+    await expect(
+      page.getByRole('main').getByText(testEmail).first()
+    ).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Profile' })).toBeVisible();
 
     // Step 9: Verify payment demo access (another protected route)
@@ -94,11 +117,18 @@ test.describe('User Registration E2E', () => {
     // Step 10: Sign out via dropdown menu
     await signOutViaDropdown(page);
 
-    // Step 11: Verify redirected to home then can access sign-in
-    await page.goto('/sign-in', { waitUntil: 'domcontentloaded' });
-    await expect(page).toHaveURL('/sign-in');
+    // Step 11: Signed out, the protected route sends the visitor to sign-in
+    await page.goto('/profile', { waitUntil: 'domcontentloaded' });
+    await expect(page).toHaveURL(/\/sign-in/);
+  });
+});
 
-    // Clean up: Delete test user (would need admin API or manual cleanup)
+test.describe('User Registration E2E', () => {
+  const testPassword = DEFAULT_TEST_PASSWORD;
+
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await dismissCookieBanner(page);
   });
 
   test('should show validation errors for invalid TLD email', async ({

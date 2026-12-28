@@ -28,13 +28,44 @@
  * "undefined" is not.
  */
 
+/** Every email this product sends: its subject and its one-line summary. */
+const EMAILS: Record<string, { subject: string; headline: string }> = {
+  payment_success: {
+    subject: 'Payment Successful',
+    headline: 'Thank you — your payment went through.',
+  },
+  payment_failure: {
+    subject: 'Payment Failed',
+    headline: 'Your payment could not be completed.',
+  },
+  subscription_created: {
+    subject: 'Subscription Activated',
+    headline: 'Your subscription is active.',
+  },
+  subscription_renewal: {
+    subject: 'Subscription Renewed',
+    headline: 'Your subscription renewed.',
+  },
+  subscription_canceled: {
+    subject: 'Subscription Cancelled',
+    headline: 'Your subscription has been cancelled.',
+  },
+  payment_retry_failed: {
+    subject: 'Payment Retry Failed',
+    headline: 'We tried your payment again and it did not go through.',
+  },
+  grace_period_warning: {
+    subject: 'Your Subscription Is About to End',
+    headline: 'Update your payment to keep your subscription.',
+  },
+};
+
+export function isEmailType(type: string): boolean {
+  return Object.hasOwn(EMAILS, type);
+}
+
 export function getEmailSubject(type: string): string {
-  const subjects: Record<string, string> = {
-    payment_success: 'Payment Successful',
-    payment_failure: 'Payment Failed',
-    subscription_created: 'Subscription Activated',
-  };
-  return subjects[type] || 'Payment Notification';
+  return isEmailType(type) ? EMAILS[type].subject : 'Payment Notification';
 }
 
 /** Escape the five characters that matter in an HTML body. */
@@ -101,18 +132,18 @@ function facts(
   if (type === 'payment_failure') {
     rows.push(['Reason', pick(data, 'failure_reason', 'error', 'reason')]);
   }
+  if (type === 'grace_period_warning') {
+    rows.push(['Ends on', pick(data, 'grace_period_expires')]);
+  }
 
   return rows.filter((r): r is [string, string] => r[1] !== null);
 }
 
 /** The one-line summary above the table. */
 function headline(type: string): string {
-  const lines: Record<string, string> = {
-    payment_success: 'Thank you — your payment went through.',
-    payment_failure: 'Your payment could not be completed.',
-    subscription_created: 'Your subscription is active.',
-  };
-  return lines[type] || 'Here are the details of your payment.';
+  return isEmailType(type)
+    ? EMAILS[type].headline
+    : 'Here are the details of your payment.';
 }
 
 export function getEmailHtml(type: string, data: Record<string, any>): string {

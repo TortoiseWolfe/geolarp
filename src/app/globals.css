@@ -1428,15 +1428,21 @@ p:not([class*='text-']) {
   font-size: 18px !important;
 }
 
-/* Subtle attribution */
-.leaflet-control-attribution {
+/*
+ * Map credit line, on the theme's own surface so it stays readable.
+ * Leaflet's stylesheet loads with the map and can arrive after this one, so
+ * these selectors must be MORE specific than Leaflet's, not merely later.
+ * No opacity: dimming the box dims its text below the contrast floor.
+ */
+.leaflet-container div.leaflet-control-attribution {
   font-size: 10px !important;
-  opacity: 0.6;
-  transition: opacity 0.2s;
+  background: var(--color-base-100);
+  color: var(--color-base-content);
 }
 
-.leaflet-control-attribution:hover {
-  opacity: 1;
+.leaflet-container div.leaflet-control-attribution a {
+  color: var(--color-base-content);
+  text-decoration: underline;
 }
 
 /* Fix Leaflet controls for dark mode */

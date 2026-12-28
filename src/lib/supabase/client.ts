@@ -198,6 +198,19 @@ export function getSessionPersistence(): boolean {
 }
 
 /**
+ * Drop the stored session from both stores without asking the server. Only for
+ * an account that no longer exists and whose sign-out call failed.
+ */
+export function removeStoredAuthTokens(): void {
+  if (typeof window === 'undefined') return;
+  for (const store of [window.localStorage, window.sessionStorage]) {
+    for (const key of Object.keys(store)) {
+      if (key.includes('auth-token')) store.removeItem(key);
+    }
+  }
+}
+
+/**
  * The auth storage adapter Supabase writes the session through.
  *
  * Exported, and built by a factory rather than inlined in `createClient`,

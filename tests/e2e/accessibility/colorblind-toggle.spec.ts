@@ -185,8 +185,8 @@ test.describe('Colour vision controls (Display popover) - Accessibility', () => 
     // Re-query for select after navigation
     select = page.getByRole('combobox');
 
-    // Verify mode is still selected
-    const selectedOption = await select.inputValue();
-    expect(selectedOption).toContain('deuteranopia');
+    // Verify mode is still selected. The saved mode is restored after the page
+    // hydrates, so a single read can see the initial 'none'.
+    await expect(select).toHaveValue(/deuteranopia/);
   });
 });

@@ -7,6 +7,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createClient } from '../../helpers/real-supabase';
+import { createConfirmedUser } from '../../helpers/confirmed-user';
 import { validateEmail } from '@/lib/auth/email-validator';
 import { TEST_PASSWORD } from '../../helpers/test-password';
 
@@ -19,18 +20,7 @@ describe('Sign-In Flow Integration', () => {
   beforeAll(async () => {
     supabase = createClient();
 
-    // Create test user for sign-in tests
-    const { data, error } = await supabase.auth.signUp({
-      email: testEmail,
-      password: testPassword,
-    });
-
-    if (error) throw error;
-    if (!data.user) throw new Error('Failed to create test user');
-    userId = data.user.id;
-
-    // Sign out to test sign-in
-    await supabase.auth.signOut();
+    userId = await createConfirmedUser(testEmail, testPassword);
   });
 
   afterAll(async () => {

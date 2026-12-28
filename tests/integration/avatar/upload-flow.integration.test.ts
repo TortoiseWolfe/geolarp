@@ -22,6 +22,13 @@ import { createCroppedImage } from '@/lib/avatar/image-processing';
 import { uploadAvatar, removeAvatar } from '@/lib/avatar/upload';
 import { TEST_PASSWORD } from '../../helpers/test-password';
 
+// storage-js gives a failed download the message '{}'. What the server said is in
+// the response it keeps.
+async function refusal(error: unknown): Promise<string> {
+  const { originalError } = error as { originalError: Response };
+  return (await originalError.json()).message;
+}
+
 describe('Avatar Upload Integration Flow', () => {
   const supabase = createClient();
   let userId: string;
@@ -194,7 +201,7 @@ describe('Avatar Upload Integration Flow', () => {
 
       // Old file should be deleted (404 error)
       expect(downloadError).not.toBeNull();
-      expect(downloadError?.message).toContain('not found');
+      expect(await refusal(downloadError)).toContain('not found');
     }
 
     URL.revokeObjectURL(imageSrc1);
@@ -239,7 +246,7 @@ describe('Avatar Upload Integration Flow', () => {
 
     const uploadResult = await uploadAvatar(croppedBlob);
     expect(uploadResult.error).toBeTruthy();
-    expect(uploadResult.error).toContain('not authenticated');
+    expect(uploadResult.error).toContain('Auth session missing');
     expect(uploadResult.url).toBe('');
 
     URL.revokeObjectURL(imageSrc);
@@ -296,7 +303,7 @@ describe('Avatar Upload Integration Flow', () => {
         .download(filePath);
 
       expect(downloadError).not.toBeNull();
-      expect(downloadError?.message).toContain('not found');
+      expect(await refusal(downloadError)).toContain('not found');
     }
 
     URL.revokeObjectURL(imageSrc);

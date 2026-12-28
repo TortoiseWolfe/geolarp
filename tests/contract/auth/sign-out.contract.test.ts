@@ -5,8 +5,9 @@
  * These tests MUST fail until implementation is complete (TDD RED phase).
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { createClient } from '../../helpers/real-supabase';
+import { createConfirmedUser } from '../../helpers/confirmed-user';
 import { TEST_PASSWORD } from '../../helpers/test-password';
 
 describe('Supabase Auth Sign-Out Contract', () => {
@@ -14,19 +15,18 @@ describe('Supabase Auth Sign-Out Contract', () => {
   const testEmail = `signout-test-${Date.now()}@example.com`;
   const testPassword = TEST_PASSWORD;
 
+  beforeAll(async () => {
+    await createConfirmedUser(testEmail, testPassword);
+  });
+
   beforeEach(async () => {
     supabase = createClient();
 
-    // Create and sign in test user
-    await supabase.auth.signUp({
+    const { error } = await supabase.auth.signInWithPassword({
       email: testEmail,
       password: testPassword,
     });
-
-    await supabase.auth.signInWithPassword({
-      email: testEmail,
-      password: testPassword,
-    });
+    expect(error).toBeNull();
   });
 
   it('should clear session on sign-out', async () => {

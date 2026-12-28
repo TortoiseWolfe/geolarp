@@ -32,6 +32,11 @@ async function locate(page: Page): Promise<void> {
   await expect(
     page.getByRole('status', { name: 'Location status' })
   ).toContainText('You are here', { timeout: 15000 });
+  // The encounter card arrives after the status line, and it holds the third
+  // disclosure. Counting them before it renders finds two.
+  await expect(page.locator('#encounter-title')).toBeVisible({
+    timeout: 15000,
+  });
 }
 
 /**

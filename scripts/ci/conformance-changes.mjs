@@ -39,6 +39,8 @@ import { execFileSync } from 'node:child_process';
  *     rather than the property.
  *   - `package.json` / lockfile — a dependency bump can change client behaviour under
  *     test without touching a single listed source path.
+ *   - E2E auth setup changes (e.g., sign-out scope) can affect hosted session behavior
+ *     and must trigger conformance (#219).
  */
 export const CONFORMANCE_PATHS = [
   'supabase/migrations/',
@@ -50,12 +52,25 @@ export const CONFORMANCE_PATHS = [
   'dotnet-messaging/',
   'tests/rls/',
   'tests/contract/',
+  // The `pnpm test:live` files (#196) and what they load.
+  'tests/integration/',
+  'tests/helpers/',
+  'src/tests/integration/',
+  'vitest.live.config.ts',
+  'scripts/ci/test-edge-functions.sh',
+  'scripts/ci/test-browser-units.sh',
+  'vitest.browser-live.config.ts',
+  'src/lib/avatar/',
+  // How account settings saves a profile; a contract test runs it for real.
+  'src/lib/profile/',
   'tests/fixtures/test-users.ts',
   'vitest.rls.config.ts',
   'docker-compose.yml',
   'package.json',
   'pnpm-lock.yaml',
   '.github/workflows/conformance.yml',
+  'tests/e2e/global-setup.ts',
+  'scripts/__tests__/e2e-setup-signout-is-local.test.js',
 ];
 
 /** True when any changed file is one this suite's verdict can depend on. */

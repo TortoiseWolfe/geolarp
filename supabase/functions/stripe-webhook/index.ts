@@ -95,7 +95,13 @@ serve(async (req) => {
     }
 
     // Process event based on type
-    let processResult;
+    let processResult: {
+      handled: boolean;
+      reason?: string;
+      subscription_id?: string;
+      related_payment_id?: string;
+      related_subscription_id?: string;
+    };
     switch (event.type) {
       case 'payment_intent.succeeded':
         processResult = await handlePaymentIntentSucceeded(

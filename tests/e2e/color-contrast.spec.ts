@@ -4,6 +4,8 @@ import {
   seedIsolatedAdmin,
   deleteIsolatedAdmin,
   openAuthedPage,
+  seedKeylessUser,
+  deleteTestUser,
   type IsolatedAdmin,
 } from './utils/test-user-factory';
 import { dirname, join } from 'node:path';
@@ -302,6 +304,13 @@ test.describe('WCAG AAA, derived from color-contrast (#43)', () => {
   // Match pa11yci.json viewport.
   test.use({ viewport: { width: 1280, height: 1024 } });
 
+  // The keyless user of the running test, removed even when it fails.
+  let keylessId: string | null = null;
+  test.afterEach(async () => {
+    if (keylessId) await deleteTestUser(keylessId);
+    keylessId = null;
+  });
+
   for (const theme of THEMES) {
     for (const path of PAGES) {
       test(`${theme} — ${path}`, async ({ page: defaultPage, browser }) => {
@@ -315,6 +324,12 @@ test.describe('WCAG AAA, derived from color-contrast (#43)', () => {
         let adminFixture: IsolatedAdmin | null = null;
         let openedAdmin: Awaited<ReturnType<typeof openAuthedPage>> | null =
           null;
+        // `/messages/setup` sends anyone who already has encryption keys to
+        // `/messages`, and the shared user has them. Until #224 this sweep
+        // measured the unlock dialog there and reported it as the setup page.
+        const needsKeyless = path === '/messages/setup';
+        let openedKeyless: Awaited<ReturnType<typeof openAuthedPage>> | null =
+          null;
         let page = defaultPage;
         if (needsAdmin) {
           adminFixture = await seedIsolatedAdmin();
@@ -322,6 +337,14 @@ test.describe('WCAG AAA, derived from color-contrast (#43)', () => {
           if (!adminFixture) return;
           openedAdmin = await openAuthedPage(browser, adminFixture.session);
           page = openedAdmin.page;
+          await page.setViewportSize({ width: 1280, height: 1024 });
+        }
+        if (needsKeyless) {
+          const keyless = await seedKeylessUser();
+          expect(keyless, 'could not seed a user without keys').not.toBeNull();
+          keylessId = keyless!.user.id;
+          openedKeyless = await openAuthedPage(browser, keyless!.session);
+          page = openedKeyless.page;
           await page.setViewportSize({ width: 1280, height: 1024 });
         }
 
@@ -370,6 +393,17 @@ test.describe('WCAG AAA, derived from color-contrast (#43)', () => {
           ).toHaveURL(new RegExp(`${path.replace(/\//g, '\\/')}\\/?$`));
         }
 
+        // The redirect for keyed users runs after an async key lookup, so wait
+        // for the form itself, then check the URL did not move.
+        if (needsKeyless) {
+          await expect(
+            page.getByRole('heading', { name: 'Set Up Encrypted Messaging' }),
+            `${path}: the setup form never rendered, so this would measure ` +
+              `some other page under this route's name (#224)`
+          ).toBeVisible({ timeout: 30000 });
+          await expect(page).toHaveURL(/\/messages\/setup\/?$/);
+        }
+
         const probe = TEMPLATE_PROBES[path];
         if (probe) {
           await expect(
@@ -378,6 +412,14 @@ test.describe('WCAG AAA, derived from color-contrast (#43)', () => {
               `if it does not, this test is measuring the wrong page`
           ).toBeVisible();
         }
+
+        // Leaflet puts `mix-blend-mode: plus-lighter` on every loaded tile and
+        // axe has no such blend mode: with text on an opaque box over a tile,
+        // the whole rule throws and measures nothing. That made /map fail
+        // whenever its tiles arrived in time. Tiles carry no text to measure.
+        await page.addStyleTag({
+          content: '.leaflet-tile { visibility: hidden !important; }',
+        });
 
         const results = await runAxeContrast(page);
 
@@ -400,7 +442,9 @@ test.describe('WCAG AAA, derived from color-contrast (#43)', () => {
             (n) => n.any?.[0]?.data?.expectedContrastRatio !== undefined
           ),
           `${path} [${theme}]: axe measured ${allNodes.length} node(s) and not ` +
-            `one carried expectedContrastRatio. That is the signature of ` +
+            `one carried expectedContrastRatio. An error from the rule itself: ` +
+            `${results.incomplete.map((r) => (r as { message?: string }).message).join(' ')}. ` +
+            `Without one, that is the signature of ` +
             `'color-contrast-enhanced', which is inert in axe-core 4.10.2 ` +
             `(#43) — this suite must run 'color-contrast' and derive AAA from ` +
             `its numbers.`
@@ -536,6 +580,7 @@ test.describe('WCAG AAA, derived from color-contrast (#43)', () => {
         // orphans, but a failing test is exactly when you least want to rely
         // on a backstop.
         if (openedAdmin) await openedAdmin.close();
+        if (openedKeyless) await openedKeyless.close();
         await deleteIsolatedAdmin(adminFixture);
 
         // A NEW unmeasurable CATEGORY is a failure, because the alternative is

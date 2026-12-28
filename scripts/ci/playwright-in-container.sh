@@ -55,10 +55,17 @@ fi
 # --user: without it the reports land root-owned and the upload steps fail.
 # ./node_modules/.bin/playwright: pnpm is not in the image, and corepack would
 #   download it per shard, reintroducing the fetch this removes.
-exec docker run --rm --network=host \
+# xvfb-run + PLAYWRIGHT_FIREFOX_HEADED (#196): headless Firefox has no WebGL at all, so
+#   every 3D test skipped itself there. With a window on a virtual display it draws with
+#   Mesa's software renderer. The two travel together: the config only asks for a window
+#   here, where there is a display to put it on.
+# --init: as PID 1, xvfb-run misses the X server's ready signal and hangs.
+exec docker run --rm --init --network=host \
   --user "$(id -u):$(id -g)" \
   --env-file "$ENV_FILE" \
   -e HOME=/tmp \
+  -e PLAYWRIGHT_FIREFOX_HEADED=1 \
   -v "$PWD":/work -w /work \
   "$IMAGE" \
+  xvfb-run -a --server-args="-screen 0 1920x1080x24" \
   ./node_modules/.bin/playwright "$@"

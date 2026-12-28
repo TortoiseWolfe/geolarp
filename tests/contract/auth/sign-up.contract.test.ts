@@ -14,6 +14,7 @@ import {
   hasSecondaryUser,
 } from '../../fixtures/test-user';
 import { TEST_PASSWORD } from '../../helpers/test-password';
+import { confirmUser } from '../../helpers/confirmed-user';
 
 describe('Supabase Auth Sign-Up Contract', () => {
   let supabase: ReturnType<typeof createClient>;
@@ -44,7 +45,8 @@ describe('Supabase Auth Sign-Up Contract', () => {
       expect(error).toBeNull();
       expect(data.user).toBeDefined();
       expect(data.user?.email).toBe(testEmail);
-      expect(data.user?.email_confirmed_at).toBeNull(); // Unverified initially
+      expect(data.user?.email_confirmed_at ?? null).toBeNull(); // Unverified initially
+      expect(data.session).toBeNull();
     }
   );
 
@@ -68,26 +70,28 @@ describe('Supabase Auth Sign-Up Contract', () => {
     });
 
     expect(error).toBeDefined();
-    expect(error?.message).toContain('password');
+    expect(error?.code).toBe('weak_password');
   });
 
   it.skipIf(!hasSecondaryUser())('should reject duplicate email', async () => {
     const testEmail = `duplicate-${Date.now()}@example.com`;
 
-    // First sign-up should succeed
-    await supabase.auth.signUp({
+    const first = await supabase.auth.signUp({
       email: testEmail,
       password: TEST_PASSWORD,
     });
+    await confirmUser(first.data.user!.id);
 
-    // Second sign-up with same email should fail
+    // Confirmation is required, so a taken address is not revealed: no error,
+    // no session, and a user with no identity behind it.
     const { data, error } = await supabase.auth.signUp({
       email: testEmail,
       password: TEST_PASSWORD,
     });
 
-    expect(error).toBeDefined();
-    expect(error?.message).toContain('already registered');
+    expect(error).toBeNull();
+    expect(data.session).toBeNull();
+    expect(data.user?.identities).toEqual([]);
   });
 
   it.skipIf(!hasSecondaryUser())(
@@ -98,15 +102,15 @@ describe('Supabase Auth Sign-Up Contract', () => {
         password: TEST_PASSWORD,
       });
 
-      if (data.user) {
-        expect(data.user).toHaveProperty('id');
-        expect(data.user).toHaveProperty('email');
-        expect(data.user).toHaveProperty('created_at');
-        expect(data.user).toHaveProperty('email_confirmed_at');
-        expect(data.user.id).toMatch(
-          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-        );
-      }
+      expect(data.user).not.toBeNull();
+      expect(data.user).toHaveProperty('id');
+      expect(data.user).toHaveProperty('email');
+      expect(data.user).toHaveProperty('created_at');
+      expect(data.user).toHaveProperty('confirmation_sent_at');
+      expect(data.user!.email_confirmed_at ?? null).toBeNull();
+      expect(data.user!.id).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+      );
     }
   );
 

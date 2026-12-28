@@ -21,6 +21,13 @@ vi.mock('@/hooks/useUserProfile', () => ({
   }),
 }));
 
+vi.mock('@/lib/profile/save-profile', () => ({
+  saveProfile: vi.fn().mockResolvedValue({
+    data: { id: 'test-user-id', display_name: 'Test User', bio: 'Test bio' },
+    error: null,
+  }),
+}));
+
 // Mock AuthContext
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({
@@ -36,19 +43,6 @@ vi.mock('@/lib/supabase/client', () => ({
       updateUser: vi.fn().mockResolvedValue({ error: null }),
     },
     from: () => ({
-      // Changed from .update() to .upsert() for profile updates (Feature 035)
-      upsert: () => ({
-        select: () => ({
-          single: vi.fn().mockResolvedValue({
-            data: {
-              id: 'test-user-id',
-              display_name: 'Test User',
-              bio: 'Test bio',
-            },
-            error: null,
-          }),
-        }),
-      }),
       select: () => ({
         eq: () => ({
           single: vi.fn().mockResolvedValue({ data: null, error: null }),
