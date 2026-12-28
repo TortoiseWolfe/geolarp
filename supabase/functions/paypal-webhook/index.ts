@@ -107,7 +107,12 @@ serve(async (req) => {
 
     if (webhookError) throw webhookError;
 
-    let processResult;
+    let processResult: {
+      handled: boolean;
+      reason?: string;
+      related_payment_id?: string;
+      related_subscription_id?: string;
+    };
     switch (event.event_type) {
       case 'PAYMENT.CAPTURE.COMPLETED':
       case 'PAYMENT.SALE.COMPLETED':
@@ -323,18 +328,42 @@ async function handleSubscriptionEvent(
     return { handled: false, reason: 'missing_custom_id' };
   }
 
+  // Not paid for yet. As with Stripe's "incomplete", these never become rows:
+  // the status column has no value for them.
+  if (
+    resource.status === 'APPROVAL_PENDING' ||
+    resource.status === 'APPROVED'
+  ) {
+    return { handled: true, reason: 'not_yet_active_not_persisted' };
+  }
+
+  // The resource names its plan but carries no interval, and has no
+  // last_payment before the first charge. The catalog has both.
+  const { data: product, error: productError } = await supabase
+    .from('products')
+    .select('amount, interval')
+    .eq('paypal_plan_id', resource.plan_id)
+    .limit(1)
+    .maybeSingle();
+  if (productError) throw productError;
+  if (!product?.interval) {
+    console.error(
+      `PayPal subscription ${resource.id} names plan ${resource.plan_id}, ` +
+        `which no recurring product carries.`
+    );
+    return { handled: false, reason: 'unknown_plan' };
+  }
+  const lastCharge = resource.billing_info?.last_payment?.amount?.value;
+
   const subscriptionData = {
     provider: 'paypal',
     provider_subscription_id: resource.id,
     template_user_id: templateUserId,
     customer_email: resource.subscriber?.email_address || '',
-    plan_amount: Math.round(
-      parseFloat(resource.billing_info?.last_payment?.amount?.value || '0') *
-        100
-    ),
-    plan_interval:
-      resource.billing_info?.cycle_executions?.[0]?.tenure_type?.toLowerCase() ||
-      'month',
+    plan_amount: lastCharge
+      ? Math.round(parseFloat(lastCharge) * 100)
+      : product.amount,
+    plan_interval: product.interval,
     status: mapPayPalSubscriptionStatus(resource.status),
     current_period_start: resource.billing_info?.last_payment?.time
       ? new Date(resource.billing_info.last_payment.time)
@@ -449,7 +478,6 @@ function mapPayPalSubscriptionStatus(status: string): string {
     SUSPENDED: 'past_due',
     CANCELLED: 'canceled',
     EXPIRED: 'expired',
-    APPROVAL_PENDING: 'pending',
   };
   return statusMap[status] || 'canceled';
 }
