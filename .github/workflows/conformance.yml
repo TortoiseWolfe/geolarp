@@ -110,6 +110,8 @@ jobs:
           grep -E '^(NEXT_PUBLIC_SUPABASE_ANON_KEY|SUPABASE_SERVICE_ROLE_KEY)=' .env.local-supabase >> "$GITHUB_ENV"
           {
             echo "NEXT_PUBLIC_SUPABASE_URL=http://localhost:54321"
+            # The auth contract tests build redirect links from it (#196).
+            echo "NEXT_PUBLIC_SITE_URL=http://localhost:3000"
             echo "DOTNET_API_URL=http://localhost:5099"
             # Raw Postgres (for the #321 dotnet_app backstop test) — published on
             # the runner at localhost:54322; in-container the test defaults to
