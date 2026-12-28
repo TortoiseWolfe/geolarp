@@ -337,33 +337,9 @@ async function handleSubscriptionEvent(
     return { handled: true, reason: 'not_yet_active_not_persisted' };
   }
 
-  // The resource names its plan but carries no interval, and has no
-  // last_payment before the first charge. The catalog has both.
-  const { data: product, error: productError } = await supabase
-    .from('products')
-    .select('amount, interval')
-    .eq('paypal_plan_id', resource.plan_id)
-    .limit(1)
-    .maybeSingle();
-  if (productError) throw productError;
-  if (!product?.interval) {
-    console.error(
-      `PayPal subscription ${resource.id} names plan ${resource.plan_id}, ` +
-        `which no recurring product carries.`
-    );
-    return { handled: false, reason: 'unknown_plan' };
-  }
-  const lastCharge = resource.billing_info?.last_payment?.amount?.value;
-
-  const subscriptionData = {
-    provider: 'paypal',
-    provider_subscription_id: resource.id,
-    template_user_id: templateUserId,
-    customer_email: resource.subscriber?.email_address || '',
-    plan_amount: lastCharge
-      ? Math.round(parseFloat(lastCharge) * 100)
-      : product.amount,
-    plan_interval: product.interval,
+  // Where the subscription stands. This comes from PayPal alone, so it can be
+  // recorded whatever the catalog says.
+  const state = {
     status: mapPayPalSubscriptionStatus(resource.status),
     current_period_start: resource.billing_info?.last_payment?.time
       ? new Date(resource.billing_info.last_payment.time)
@@ -381,6 +357,47 @@ async function handleSubscriptionEvent(
             .toISOString()
             .split('T')[0]
         : null,
+  };
+
+  // The resource names its plan but carries no interval, and has no
+  // last_payment before the first charge. The catalog has both.
+  const { data: product, error: productError } = await supabase
+    .from('products')
+    .select('amount, interval')
+    .eq('paypal_plan_id', resource.plan_id)
+    .limit(1)
+    .maybeSingle();
+  if (productError) throw productError;
+  if (!product?.interval) {
+    console.error(
+      `PayPal subscription ${resource.id} names plan ${resource.plan_id}, ` +
+        `which no recurring product carries.`
+    );
+    // A plan can leave the catalog while people still subscribe to it. A
+    // suspension must still reach their row; its price and interval stand.
+    const { data: existing, error: updateError } = await supabase
+      .from('subscriptions')
+      .update(state)
+      .eq('provider_subscription_id', resource.id)
+      .select('id')
+      .maybeSingle();
+    if (updateError) throw updateError;
+    return existing
+      ? { handled: true, related_subscription_id: existing.id }
+      : { handled: false, reason: 'unknown_plan' };
+  }
+  const lastCharge = resource.billing_info?.last_payment?.amount?.value;
+
+  const subscriptionData = {
+    provider: 'paypal',
+    provider_subscription_id: resource.id,
+    template_user_id: templateUserId,
+    customer_email: resource.subscriber?.email_address || '',
+    plan_amount: lastCharge
+      ? Math.round(parseFloat(lastCharge) * 100)
+      : product.amount,
+    plan_interval: product.interval,
+    ...state,
   };
 
   const { data: sub, error } = await supabase

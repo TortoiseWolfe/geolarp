@@ -124,6 +124,31 @@ async function subscriber(status = 'ACTIVE') {
 const found = (resource: Row) =>
   rows('subscriptions', 'provider_subscription_id', resource.id);
 
+// Not one of the placeholders: a status change must not depend on the catalog.
+contract(
+  'should suspend a subscription whose plan left the catalog',
+  async (send) => {
+    const { resource } = await subscriber();
+    await send(
+      JSON.stringify(event('BILLING.SUBSCRIPTION.ACTIVATED', resource))
+    );
+    const res = await send(
+      JSON.stringify(
+        event('BILLING.SUBSCRIPTION.UPDATED', {
+          ...resource,
+          plan_id: 'P-RETIRED',
+          status: 'SUSPENDED',
+        })
+      )
+    );
+    assertEquals(res.status, 200);
+    const [row] = await found(resource);
+    assertEquals(row.status, 'past_due');
+    assertEquals(row.plan_amount, 900);
+    assertEquals(row.plan_interval, 'year');
+  }
+);
+
 // Signature verification
 
 contract(
