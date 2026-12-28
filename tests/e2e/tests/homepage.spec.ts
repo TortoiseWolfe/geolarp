@@ -161,7 +161,14 @@ test.describe('Template demo homepage (/template)', () => {
   });
 
   test('GitHub repository link opens in new tab', async ({ page, context }) => {
-    test.skip(!!process.env.CI, 'External tab popups unreliable in CI');
+    // github.com is stubbed so the popup needs no network (CI included).
+    await context.route('https://github.com/**', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'text/html',
+        body: '<title>stub</title>',
+      })
+    );
 
     // Listen for new page/tab
     const [newPage] = await Promise.all([
