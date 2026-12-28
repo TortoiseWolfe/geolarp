@@ -20,17 +20,16 @@ import { dismissCookieBanner } from '../utils/test-user-factory';
 
 // Auth comes from storageState (setup project) - no sign-in needed
 test.describe('Avatar Upload Flow', () => {
-  // Avatar upload requires Supabase Storage — Save button doesn't dismiss modal in CI
-  // because the upload to storage fails silently without a configured bucket
-  test.skip(
-    !!process.env.CI,
-    'Avatar upload requires Supabase Storage — skipped in CI'
-  );
   test.beforeEach(async ({ page }) => {
     // Navigate to Account Settings (already authenticated via storageState)
     await page.goto('/account');
     await page.waitForLoadState('networkidle');
     await dismissCookieBanner(page);
+    await expect(
+      page
+        .getByRole('navigation')
+        .getByRole('button', { name: 'User account menu' })
+    ).toBeVisible({ timeout: 15000 });
   });
 
   test.afterEach(async ({ page }) => {
@@ -96,11 +95,7 @@ test.describe('Avatar Upload Flow', () => {
       const errorText = await errorMessage
         .textContent()
         .catch(() => 'Unknown error');
-      test.skip(
-        true,
-        `Upload failed (Supabase storage may not be configured): ${errorText}`
-      );
-      return;
+      throw new Error(`Avatar upload failed: ${errorText}`);
     }
 
     // Verify upload succeeded by checking avatar URL changed
@@ -338,19 +333,8 @@ test.describe('Avatar Upload Flow', () => {
     const accountAvatarSrc = await accountAvatar.getAttribute('src');
     expect(accountAvatarSrc).toMatch(/avatars/);
 
-    // Verify avatar in Navigation (may be in dropdown or directly visible)
-    const navAvatar = page
-      .locator('nav, header')
-      .getByRole('img', { name: /avatar/i })
-      .first();
-    await expect(navAvatar).toBeVisible();
-    const navAvatarSrc = await navAvatar.getAttribute('src');
-    expect(navAvatarSrc).toMatch(/avatars/);
-
-    // Note: Nav avatar may not match account avatar immediately due to caching
-    // This is a known limitation (Feature 038 FR-001). Reload verifies sync.
-
-    // Verify both sync after page reload
+    // The account page updates immediately; the shared navigation hook refreshes
+    // its profile on page load, so reload before asserting the two views agree.
     await page.reload();
     await page.waitForLoadState('networkidle');
     await dismissCookieBanner(page);
@@ -424,39 +408,49 @@ test.describe('Avatar Upload Flow', () => {
 
   test('Edge Case: Handle network interruption gracefully', async ({
     page,
-    context,
   }) => {
-    // Simulate network failure during upload
-    await context.setOffline(true);
+    // Abort the storage request rather than going offline, so the rest of the
+    // app (session refresh, profile reads) keeps working.
+    await page
+      .context()
+      .route('**/storage/v1/object/**', (route) =>
+        route.abort('connectionfailed')
+      );
+
+    const profilePictureCard = page
+      .locator('.card')
+      .filter({ hasText: 'Profile Picture' });
+    const accountAvatar = profilePictureCard.getByRole('img', {
+      name: /avatar/i,
+    });
 
     const uploadButton = page.getByRole('button', { name: /upload avatar/i });
     const fileChooserPromise = page.waitForEvent('filechooser');
     await uploadButton.click();
     const fileChooser = await fileChooserPromise;
-
-    const testImagePath = path.join(
-      __dirname,
-      '../fixtures/avatars/valid-500x500.jpg'
+    await fileChooser.setFiles(
+      path.join(__dirname, '../fixtures/avatars/valid-500x500.jpg')
     );
-    await fileChooser.setFiles(testImagePath);
 
-    await page.getByRole('button', { name: /save/i }).click();
+    const cropModal = page.getByRole('dialog', { name: /crop/i });
+    await expect(cropModal).toBeVisible({ timeout: 5000 });
+    const saveButton = cropModal.getByRole('button', { name: /save/i });
+    await saveButton.click();
 
-    // TODO: Network error handling not yet implemented (T050 enhancement)
-    // For now, upload silently fails when offline - no error message shown
-    // await expect(page.getByText(/network error|upload failed|try again/i)).toBeVisible({ timeout: 10000 });
+    // The failure is surfaced, the dialog stays open, and Save is usable again
+    await expect(
+      page.getByRole('alert').filter({ hasText: /network error/i })
+    ).toBeVisible({ timeout: 15000 });
+    await expect(cropModal).toBeVisible();
+    await expect(saveButton).toBeEnabled();
 
-    // Wait to ensure upload doesn't unexpectedly succeed
-    await page.waitForTimeout(2000);
-
-    // Restore network
-    await context.setOffline(false);
-
-    // Verify retry option available
-    const retryButton = page.getByRole('button', { name: /retry/i });
-    if (await retryButton.isVisible().catch(() => false)) {
-      await expect(retryButton).toBeVisible();
-    }
+    // Restore the network: the same dialog can now complete the upload
+    await page.context().unroute('**/storage/v1/object/**');
+    await saveButton.click();
+    await expect(cropModal).toBeHidden({ timeout: 30000 });
+    await expect(accountAvatar).toHaveAttribute('src', /avatars/, {
+      timeout: 10000,
+    });
   });
 
   test('Accessibility: Keyboard navigation', async ({ page }) => {
