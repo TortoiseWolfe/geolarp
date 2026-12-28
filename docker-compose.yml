@@ -348,7 +348,9 @@ services:
       GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD: ${GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD:-true}
       GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_REAUTHENTICATION: ${GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_REAUTHENTICATION:-true}
       GOTRUE_EXTERNAL_PHONE_ENABLED: 'false'
-      GOTRUE_SMS_AUTOCONFIRM: 'true'
+      # With either auto-confirm on, gotrue answers a duplicate sign-up with an
+      # error. Production has both off, so `conformance.yml` turns this off too.
+      GOTRUE_SMS_AUTOCONFIRM: ${GOTRUE_SMS_AUTOCONFIRM:-true}
     healthcheck:
       test:
         [

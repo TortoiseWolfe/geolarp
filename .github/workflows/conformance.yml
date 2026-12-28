@@ -124,6 +124,7 @@ jobs:
         env:
           # Production requires a confirmed email address, so this stack does too.
           GOTRUE_MAILER_AUTOCONFIRM: 'false'
+          GOTRUE_SMS_AUTOCONFIRM: 'false'
           GOTRUE_SMTP_MAX_FREQUENCY: 1ms
           GOTRUE_RATE_LIMIT_EMAIL_SENT: '1000'
           GOTRUE_EXTERNAL_GITHUB_ENABLED: 'true'
