@@ -464,7 +464,7 @@ cat .env | grep SUPABASE
 2. Continue with **Phase 4**: Build client library (offline queue, React hooks)
 3. Continue with **Phase 5**: Create UI components (PaymentButton, ConsentModal, Dashboard)
 
-See [tasks.md](./tasks.md) for full implementation plan.
+See [tasks.md](../specs/015-payment-integration/tasks.md) for full implementation plan.
 
 ---
 
@@ -480,4 +480,4 @@ See [tasks.md](./tasks.md) for full implementation plan.
 
 ---
 
-**Need Help?** Check [quickstart.md](./quickstart.md) for integration test scenarios.
+**Need Help?** Check [quickstart.md](../specs/015-payment-integration/quickstart.md) for integration test scenarios.

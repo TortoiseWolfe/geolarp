@@ -173,7 +173,7 @@ test.describe('Template demo homepage (/template)', () => {
     // Listen for new page/tab
     const [newPage] = await Promise.all([
       context.waitForEvent('page'),
-      page.click('text=View Source'),
+      page.getByRole('link', { name: 'Clone the starter' }).click(),
     ]);
 
     // Check the new tab URL

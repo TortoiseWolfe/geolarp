@@ -6,6 +6,7 @@ import remarkGfm from 'remark-gfm';
 import remarkHtml from 'remark-html';
 import { rehype } from 'rehype';
 import rehypeSlug from 'rehype-slug';
+import { resolveDocLinks } from './links';
 
 /**
  * Markdown → HTML for `/docs` (#380).
@@ -59,7 +60,9 @@ export async function renderDoc(file: string): Promise<RenderedDoc> {
       .process(bare)
   );
 
-  return { html: withIds, headings: headingsFrom(withIds) };
+  const html = resolveDocLinks(withIds, file);
+
+  return { html, headings: headingsFrom(html) };
 }
 
 /**
