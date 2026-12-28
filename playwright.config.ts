@@ -293,6 +293,9 @@ export default defineConfig({
       dependencies: ['setup'],
       use: {
         ...devices['Desktop Firefox'],
+        // #196: headless Firefox has no WebGL, so the 3D tests in this project skipped.
+        // Set by scripts/ci/playwright-in-container.sh, which provides the display.
+        headless: process.env.PLAYWRIGHT_FIREFOX_HEADED !== '1',
         storageState: './tests/e2e/fixtures/storage-state-auth.json',
       },
     },
