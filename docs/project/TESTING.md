@@ -264,7 +264,7 @@ Need real browser Canvas API, covered by Playwright E2E tests:
 | Suite                  | Tests    | Notes                              |
 | ---------------------- | -------- | ---------------------------------- |
 | Vitest (main)          | ~2,300   | Runs by default                    |
-| Excluded (TDD)         | 47       | Waiting for feature implementation |
+| Excluded (TDD)         | 1        | Waiting for feature implementation |
 | Excluded (rate limits) | 52       | Re-enable with dedicated test DB   |
 | Excluded (Canvas)      | 6        | Covered by E2E                     |
 | E2E (Playwright)       | 54 files | Run separately                     |
