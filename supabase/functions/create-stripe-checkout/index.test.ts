@@ -14,6 +14,7 @@
  */
 
 import { assertEquals } from 'https://deno.land/std@0.168.0/testing/asserts.ts';
+import { assertModuleLoads } from '../_shared/assert-module-loads.ts';
 
 // Note: we cannot directly import the serve() handler from index.ts here
 // because that file calls serve() at module load. The tests below run by
@@ -29,22 +30,9 @@ Deno.test('module loads without throwing', async () => {
   Deno.env.set('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'eyJfake');
   Deno.env.set('NEXT_PUBLIC_SITE_URL', 'http://localhost:3000');
 
-  // Dynamic import — we don't actually call serve() in tests, just verify
-  // the file parses + module-level code runs cleanly.
-  try {
-    await import('./index.ts');
-  } catch (err) {
-    // It's OK if `serve()` complains about not being able to bind — the
-    // module-level code (Stripe + Supabase client construction) should
-    // not throw.
-    if (
-      err instanceof Error &&
-      !err.message.includes('serve') &&
-      !err.message.includes('bind')
-    ) {
-      throw err;
-    }
-  }
+  // We don't call the handler here, just verify the file parses and the
+  // module-level code (Stripe + Supabase client construction) runs cleanly.
+  await assertModuleLoads(import.meta.resolve('./index.ts'));
 });
 
 // Pure-logic tests below would replace these once index.ts is refactored

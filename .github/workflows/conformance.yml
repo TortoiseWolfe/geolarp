@@ -194,6 +194,22 @@ jobs:
       - name: Run RLS + provider conformance (pnpm test:rls)
         run: pnpm test:rls
 
+      # #196: these need a real database, so the unit job excludes them and until now
+      # nothing ran them. This job already has a seeded local stack. Runs even when the
+      # step above failed, so one run reports both.
+      - name: Run the contract and integration tests (pnpm test:live)
+        if: ${{ !cancelled() }}
+        run: pnpm test:live
+
+      # #196: the Edge Function tests are Deno code and nothing ran them.
+      - name: Type-check and test the Edge Functions
+        if: ${{ !cancelled() }}
+        run: scripts/ci/test-edge-functions.sh
+
+      - name: Run the avatar upload flow in a real browser
+        if: ${{ !cancelled() }}
+        run: scripts/ci/test-browser-units.sh vitest.browser-live.config.ts
+
       - name: Dump stack logs on failure
         if: failure()
         run: docker compose logs --tail=120 supabase-db supabase-auth supabase-rest supabase-kong dotnet-messaging

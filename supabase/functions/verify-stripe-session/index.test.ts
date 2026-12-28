@@ -9,6 +9,7 @@
  */
 
 import { assertEquals } from 'https://deno.land/std@0.168.0/testing/asserts.ts';
+import { assertModuleLoads } from '../_shared/assert-module-loads.ts';
 
 Deno.test('module loads without throwing', async () => {
   Deno.env.set('STRIPE_SECRET_KEY', '');
@@ -16,17 +17,7 @@ Deno.test('module loads without throwing', async () => {
   Deno.env.set('SUPABASE_SERVICE_ROLE_KEY', 'eyJfake');
   Deno.env.set('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'eyJfake');
 
-  try {
-    await import('./index.ts');
-  } catch (err) {
-    if (
-      err instanceof Error &&
-      !err.message.includes('serve') &&
-      !err.message.includes('bind')
-    ) {
-      throw err;
-    }
-  }
+  await assertModuleLoads(import.meta.resolve('./index.ts'));
 });
 
 Deno.test(
@@ -63,7 +54,7 @@ Deno.test(
       payment_intent: { metadata: { intent_id: 'intent-uuid' } },
     };
     const sessionWithoutMetadata = {
-      payment_intent: { metadata: {} },
+      payment_intent: { metadata: {} as { intent_id?: string } },
     };
     const sessionAsString = { payment_intent: 'pi_string_form' };
 
