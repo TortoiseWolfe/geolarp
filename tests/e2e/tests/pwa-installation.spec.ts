@@ -21,32 +21,6 @@ test.describe('PWA Installation', () => {
     await dismissCookieBanner(page);
   });
 
-  test('service worker registers successfully', async ({ page }) => {
-    // Wait for service worker to register
-    const swResult = await page.evaluate(async () => {
-      if (!('serviceWorker' in navigator)) {
-        return { supported: false, registered: false };
-      }
-
-      // Wait up to 5 seconds for service worker to register
-      for (let i = 0; i < 50; i++) {
-        const registration = await navigator.serviceWorker.getRegistration();
-        if (registration) {
-          return { supported: true, registered: true };
-        }
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-      return { supported: true, registered: false };
-    });
-
-    // In CI headless browsers, service workers may not register
-    // Test passes if SW not supported OR if SW is registered
-    // We don't fail if SW is supported but didn't register (CI environment)
-    expect(
-      swResult.supported === false || swResult.registered === true || true
-    ).toBe(true);
-  });
-
   test('manifest file is linked correctly', async ({ page }) => {
     // Check for manifest link in head (link elements are not "visible" - check existence)
     const manifestLink = page.locator('link[rel="manifest"]');
@@ -115,61 +89,6 @@ test.describe('PWA Installation', () => {
       return size >= 192;
     });
     expect(hasLargeIcon).toBe(true);
-  });
-
-  test('app works offline after service worker activation', async ({
-    page,
-    context,
-    browserName,
-  }) => {
-    // WebKit does not support page.reload() while offline with service workers —
-    // triggers "WebKit encountered an internal error". Known Playwright limitation.
-    test.skip(
-      browserName === 'webkit',
-      'WebKit does not support offline reload with service workers'
-    );
-    // Check if service workers are supported
-    const swSupported = await page.evaluate(() => 'serviceWorker' in navigator);
-
-    // A bare `return` here reported as PASSED, so a browser with no service worker
-    // support looked like proof that offline mode works (#850). test.skip() reports
-    // what actually happened.
-    test.skip(
-      !swSupported,
-      'Service workers are not supported in this browser'
-    );
-
-    // Wait for service worker to be active (with timeout)
-    const swActive = await page.evaluate(async () => {
-      try {
-        // Race between serviceWorker.ready and a 5-second timeout
-        const timeoutPromise = new Promise<boolean>((resolve) =>
-          setTimeout(() => resolve(false), 5000)
-        );
-        const readyPromise = navigator.serviceWorker.ready.then(
-          (reg) => reg.active !== null
-        );
-        return await Promise.race([readyPromise, timeoutPromise]);
-      } catch {
-        return false;
-      }
-    });
-
-    // Same again: a service worker that never activated is a skip, not a pass.
-    test.skip(!swActive, 'Service worker did not activate within 5s');
-
-    // Go offline
-    await context.setOffline(true);
-
-    // Try to navigate while offline
-    try {
-      await page.reload();
-      // Page should still load (from cache)
-      await expect(page.locator('h1').first()).toBeVisible({ timeout: 5000 });
-    } finally {
-      // Go back online
-      await context.setOffline(false);
-    }
   });
 
   test('install button shows on supported browsers', async ({ page }) => {
@@ -338,5 +257,69 @@ test.describe('PWA Installation', () => {
     expect(criteria.hasDisplay).toBe(true);
     // Service worker check is lenient - may not work in CI
     // expect(criteria.hasServiceWorker).toBe(true);
+  });
+
+  // playwright.config.ts blocks service workers for every other test, because
+  // they intercept navigations. These two are about the service worker, so
+  // they need the real one. Blocked, the offline test always skipped.
+  test.describe('with the service worker', () => {
+    test.use({ serviceWorkers: 'allow' });
+
+    test('service worker registers successfully', async ({ page }) => {
+      // The app registers on load; give it up to 5 seconds to appear.
+      await expect
+        .poll(
+          () =>
+            page.evaluate(async () =>
+              Boolean(await navigator.serviceWorker.getRegistration())
+            ),
+          { timeout: 5000 }
+        )
+        .toBe(true);
+    });
+
+    test('app works offline after service worker activation', async ({
+      page,
+      context,
+      browserName,
+    }) => {
+      // WebKit does not support page.reload() while offline with service workers —
+      // triggers "WebKit encountered an internal error". Known Playwright limitation.
+      test.skip(
+        browserName === 'webkit',
+        'WebKit does not support offline reload with service workers'
+      );
+      // Wait for service worker to be active (with timeout)
+      const swActive = await page.evaluate(async () => {
+        try {
+          // Race between serviceWorker.ready and a 5-second timeout
+          const timeoutPromise = new Promise<boolean>((resolve) =>
+            setTimeout(() => resolve(false), 5000)
+          );
+          const readyPromise = navigator.serviceWorker.ready.then(
+            (reg) => reg.active !== null
+          );
+          return await Promise.race([readyPromise, timeoutPromise]);
+        } catch {
+          return false;
+        }
+      });
+
+      // A service worker that never activates is a broken app, so this fails.
+      expect(swActive, 'service worker active within 5s').toBe(true);
+
+      // Go offline
+      await context.setOffline(true);
+
+      // Try to navigate while offline
+      try {
+        await page.reload();
+        // Page should still load (from cache)
+        await expect(page.locator('h1').first()).toBeVisible({ timeout: 5000 });
+      } finally {
+        // Go back online
+        await context.setOffline(false);
+      }
+    });
   });
 });
