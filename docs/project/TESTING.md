@@ -224,16 +224,18 @@ These failures do not affect the actual functionality of the colorblind assistan
 
 ### Vitest Exclusions (vitest.config.ts)
 
-The main vitest suite excludes 105 tests across three categories:
+The main vitest suite excludes 59 tests across three categories:
 
-#### TDD Placeholders (47 tests) - Features Not Yet Implemented
+#### TDD Placeholders (1 test) - Features Not Yet Implemented
 
 These tests intentionally fail with `expect(true).toBe(false)` until features are built:
 
-- `tests/contract/email-notifications.test.ts` (17 tests) - Email Edge Function
-- `tests/contract/stripe-webhook.test.ts` (14 tests) - Stripe webhook handling
-- `tests/contract/paypal-webhook.test.ts` (15 tests) - PayPal webhook handling
 - `tests/contract/profile/delete-account.contract.test.ts` (1 test) - Cascade delete
+
+The Stripe webhook, PayPal webhook and payment email tests are no longer
+placeholders. They are Deno tests beside their functions in
+`supabase/functions/`, run by `scripts/ci/test-edge-functions.sh` in the
+Conformance workflow. The webhook tests need the local Supabase stack.
 
 #### Real Tests Excluded for Rate Limits (52 tests)
 
