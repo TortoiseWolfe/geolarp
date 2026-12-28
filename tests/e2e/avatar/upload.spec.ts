@@ -25,10 +25,10 @@ test.describe('Avatar Upload Flow', () => {
     await page.goto('/account');
     await page.waitForLoadState('networkidle');
     await dismissCookieBanner(page);
+    // By label, not role: GlobalNav draws this menu as a <label>, which has no
+    // button role.
     await expect(
-      page
-        .getByRole('navigation')
-        .getByRole('button', { name: 'User account menu' })
+      page.getByRole('navigation').getByLabel('User account menu')
     ).toBeVisible({ timeout: 15000 });
   });
 
