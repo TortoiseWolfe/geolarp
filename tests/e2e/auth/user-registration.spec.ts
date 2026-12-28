@@ -100,7 +100,11 @@ test.describe('User Registration journey', () => {
     await page.goto('/profile', { waitUntil: 'domcontentloaded' });
 
     // Step 8: Verify user is authenticated and can access profile
-    await expect(page.getByText(testEmail).first()).toBeVisible();
+    // Scoped to the page: the account menu also holds the address, hidden until
+    // opened, and it comes first in the document.
+    await expect(
+      page.getByRole('main').getByText(testEmail).first()
+    ).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Profile' })).toBeVisible();
 
     // Step 9: Verify payment demo access (another protected route)
