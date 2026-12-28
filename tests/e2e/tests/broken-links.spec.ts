@@ -180,37 +180,38 @@ test.describe('Broken Links Detection', () => {
     return true;
   }
 
+  /**
+   * The crawl visits one document per URL. A `#fragment` never reaches the
+   * server, so `/post#intro` and `/post#usage` are one page to check, not two.
+   * A trailing slash is the same page too.
+   */
+  function pageKey(url: string): string {
+    const parsed = new URL(url);
+    return `${parsed.origin}${parsed.pathname.replace(/\/$/, '')}${parsed.search}`;
+  }
+
+  interface Target {
+    sourceUrl: string;
+    targetUrl: string;
+    linkText: string;
+  }
+
+  const queue: Target[] = [];
+
+  function enqueue(target: Target): void {
+    const key = pageKey(target.targetUrl);
+    if (visitedUrls.has(key)) return;
+    visitedUrls.add(key);
+    const url = new URL(target.targetUrl);
+    url.hash = '';
+    queue.push({ ...target, targetUrl: url.href });
+  }
+
   async function checkInternalLink(
     page: Page,
-    sourceUrl: string,
-    targetUrl: string,
-    linkText: string
+    { sourceUrl, targetUrl, linkText }: Target
   ): Promise<void> {
-    // Skip if already visited
-    if (visitedUrls.has(targetUrl)) {
-      return;
-    }
-
-    // Skip hash-only links (same-page anchor links)
-    const sourceUrlObj = new URL(sourceUrl);
-    const targetUrlObj = new URL(targetUrl);
-    // Normalize trailing slashes for comparison
-    const sourcePath = sourceUrlObj.pathname.replace(/\/$/, '');
-    const targetPath = targetUrlObj.pathname.replace(/\/$/, '');
-    // Check if URL contains a hash (includes empty hash like "#")
-    const hasHash = targetUrl.includes('#');
-    if (
-      sourcePath === targetPath &&
-      sourceUrlObj.search === targetUrlObj.search &&
-      hasHash
-    ) {
-      return;
-    }
-
-    visitedUrls.add(targetUrl);
-
     try {
-      // Navigate to the target URL (use domcontentloaded - faster and sufficient for 404 check)
       const response = await page.goto(targetUrl, {
         waitUntil: 'domcontentloaded',
         timeout: 15000,
@@ -239,11 +240,17 @@ test.describe('Broken Links Detection', () => {
         return;
       }
 
+      // Let client-rendered headings and links appear.
+      await page.waitForLoadState('load', { timeout: 5000 }).catch(() => {});
+
       // Check if we got redirected to a 404 page
       const pageTitle = await page.title();
 
-      // Check for h1 heading to be more specific
-      const h1Text = await page.textContent('h1').catch(() => null);
+      // Read the heading as it stands. `page.textContent('h1')` WAITS for one,
+      // so every page without an h1 cost the full 15 s action timeout.
+      const h1Text = await page.evaluate(
+        () => document.querySelector('h1')?.textContent ?? null
+      );
 
       // More specific 404 detection - check title and main heading
       const is404Page =
@@ -267,12 +274,16 @@ test.describe('Broken Links Detection', () => {
       // If successful, crawl this page for more links
       await crawlPage(page, targetUrl);
     } catch (error) {
-      brokenLinks.push({
-        sourceUrl,
-        targetUrl,
-        error: error instanceof Error ? error.message : 'Unknown error',
-        linkText,
-      });
+      const message = error instanceof Error ? error.message : 'Unknown error';
+
+      // A link to a file (a feed, a download) cannot be navigated to. It is
+      // still a link that must not 404, so ask for it directly.
+      if (message.includes('Download is starting')) {
+        await checkResource(page, targetUrl, linkText, baseUrl, brokenLinks);
+        return;
+      }
+
+      brokenLinks.push({ sourceUrl, targetUrl, error: message, linkText });
     }
   }
 
@@ -284,7 +295,11 @@ test.describe('Broken Links Detection', () => {
         const normalizedUrl = await normalizeUrl(link.href, currentUrl);
 
         if (await isInternalLink(normalizedUrl)) {
-          await checkInternalLink(page, currentUrl, normalizedUrl, link.text);
+          enqueue({
+            sourceUrl: currentUrl,
+            targetUrl: normalizedUrl,
+            linkText: link.text,
+          });
         } else if (normalizedUrl.startsWith('http')) {
           // Track external links for reporting
           const sources = externalLinksToCheck.get(normalizedUrl) || new Set();
@@ -297,26 +312,42 @@ test.describe('Broken Links Detection', () => {
     }
   }
 
-  test('check all internal links for 404s', async ({ page, baseURL }) => {
-    test.skip(
-      !!process.env.CI,
-      'Crawl too slow in CI (120s timeout exceeded with authenticated storageState)'
+  /** Work the queue with several tabs, which share the context's session. */
+  async function drainQueue(firstPage: Page, tabs: number): Promise<void> {
+    const pages = [firstPage];
+    while (pages.length < tabs) {
+      pages.push(await firstPage.context().newPage());
+    }
+
+    let busy = 0;
+    await Promise.all(
+      pages.map(async (page) => {
+        // An idle tab stays while another is busy: that one may add links.
+        while (queue.length > 0 || busy > 0) {
+          const target = queue.shift();
+          if (!target) {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            continue;
+          }
+          busy++;
+          try {
+            await checkInternalLink(page, target);
+          } finally {
+            busy--;
+          }
+        }
+      })
     );
+
+    await Promise.all(pages.slice(1).map((page) => page.close()));
+  }
+
+  test('check all internal links for 404s', async ({ page, baseURL }) => {
     baseUrl = baseURL || 'http://localhost:3000';
 
-    // Start from homepage
-    const response = await page.goto('/', {
-      waitUntil: 'domcontentloaded',
-    });
-
-    expect(response).toBeTruthy();
-    expect(response?.status()).toBeLessThan(400);
-
-    // Start crawling from homepage
-    await crawlPage(page, baseUrl);
-
-    // Also check specific important pages that might not be linked
+    // Start from the homepage, plus important pages that might not be linked
     const importantPages = [
+      '/',
       '/blog',
       '/themes',
       '/status',
@@ -328,16 +359,21 @@ test.describe('Broken Links Detection', () => {
     ];
 
     for (const pagePath of importantPages) {
-      const url = new URL(pagePath, baseUrl).href;
-      if (!visitedUrls.has(url)) {
-        await checkInternalLink(
-          page,
-          baseUrl,
-          url,
-          `Direct check: ${pagePath}`
-        );
-      }
+      enqueue({
+        sourceUrl: baseUrl,
+        targetUrl: new URL(pagePath, baseUrl).href,
+        linkText: `Direct check: ${pagePath}`,
+      });
     }
+
+    const startedAt = Date.now();
+    await drainQueue(page, 4);
+    console.log(
+      `Crawled ${visitedUrls.size} internal pages in ${Math.round((Date.now() - startedAt) / 1000)} s`
+    );
+
+    // A crawl that found nothing to follow proves nothing
+    expect(visitedUrls.size).toBeGreaterThan(importantPages.length);
 
     // Assert no broken links were found
     expect(brokenLinks).toEqual([]);
