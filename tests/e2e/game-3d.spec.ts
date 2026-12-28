@@ -422,15 +422,11 @@ test.describe('/game/3d — SC-004: Multi-modality camera input', () => {
       .not.toBe(initial);
   });
 
-  test('touch drag changes camera position', async ({ page, browserName }) => {
-    // Playwright's touch emulation requires a touch-enabled context.
-    // We dispatch a touchstart/touchmove/touchend sequence directly because
-    // the default page context isn't touch-enabled in the test matrix.
-    test.skip(
-      browserName === 'firefox',
-      'Firefox does not synthesize touch events from page.dispatchEvent reliably; mobile is covered by the dedicated mobile viewport test (US-5).'
-    );
-
+  test('touch drag changes camera position', async ({ page }) => {
+    // Playwright's touch emulation requires a touch-enabled context, and the
+    // default page context isn't touch-enabled in the test matrix. We dispatch
+    // pointer events with pointerType 'touch' directly instead, which every
+    // browser in the matrix can do.
     await page.goto('/game/3d');
     await expect(page.locator('[data-webgl-ok]').first()).toBeVisible({
       timeout: 5000,
